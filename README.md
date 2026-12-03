@@ -93,13 +93,33 @@ All skills operate on the connected workspace.
 | `/lightsprint:tasks` | List tasks from the workspace board. Options: `--status backlog\|todo\|in_progress\|in_review\|done`, `--stack <ref>`, `--limit N` |
 | `/lightsprint:projects` | List projects in the workspace |
 | `/lightsprint:create <title>` | Create a new task. Options: `--description <text>`, `--complexity low\|medium\|high`, `--status backlog\|todo\|in_progress\|in_review\|done`, `--stack <ref>` |
-| `/lightsprint:update <id>` | Update a task. Options: `--title <text>`, `--description <text>`, `--status <status>`, `--complexity <level>`, `--assignee <name>` |
+| `/lightsprint:update <id>` | Update a task: title, description, status, complexity, schema-change flag, assignee, position, or dependencies |
 | `/lightsprint:get <id>` | Get full details of a task — title, status, description, todo list, related files, complexity |
 | `/lightsprint:claim <id>` | Claim a task — sets it to in_progress and shows full details |
 | `/lightsprint:comment <id> <text>` | Add a comment to a task |
+| `/lightsprint:delete <id>` | Delete a task permanently |
+| `/lightsprint:current-task` | Get the task linked to the current Claude Code session (no task ID needed) |
+| `/lightsprint:link-pr` | Link a GitHub pull request to a task |
+| `/lightsprint:unlink-pr` | Remove a linked GitHub pull request from a task |
+| `/lightsprint:merge` | Merge the GitHub PR linked to a task. Supports direct merge and the GitHub merge queue |
+| `/lightsprint:review-hub-signals` | Get PR signals (CI checks, reviews, comments, deployments) for a task's linked PR |
+| `/lightsprint:agent` | Launch, stop, or check settings for cloud agents (anthropic, cursor, codex) |
+| `/lightsprint:agent-settings` | Check which cloud agent providers are configured and their default models |
+| `/lightsprint:agent-create-pr` | Create a GitHub PR from a cloud agent's working branch |
 | `/lightsprint:ask` | Interact with Lightsprint read-only agent sessions. See `lightsprint session --help`. |
 
 Stacks group tasks within a workspace. List them with `lightsprint stacks`, inspect one with `lightsprint stacks get <stackId|prefix|name>`, and target a stack on `tasks`/`create` via `--stack <ref>`.
+
+### Other CLI commands
+
+The `lightsprint` binary also provides:
+
+| Command | Description |
+|---|---|
+| `lightsprint open` | Open the connected workspace task board in the browser |
+| `lightsprint config get\|set\|delete\|list` | Read or change plugin config |
+| `lightsprint describe <command>` | Print a command's parameters as JSON |
+| `lightsprint upgrade` | Upgrade the CLI and plugin |
 
 ### Sessions
 
@@ -113,7 +133,7 @@ lightsprint session events <sessionId>   # stored history; pass --follow for a l
 lightsprint session get <sessionId>
 ```
 
-Run `lightsprint session --help` for the full subcommand list.
+Other subcommands: `cancel` and `delete`. Run `lightsprint session --help` for the full list.
 
 ### Claiming tasks
 
@@ -132,38 +152,45 @@ lightsprint-claude-code-plugin/
 │   ├── plugin.json             # Plugin manifest
 │   └── marketplace.json        # Marketplace registry entry
 ├── hooks/
-│   └── hooks.json              # Session lifecycle + task sync hooks
+│   └── hooks.json              # Session lifecycle, prompt, task, PR and subagent hooks
 ├── scripts/
 │   ├── lightsprint.js          # Unified CLI entry point (compiled to `lightsprint` binary)
-│   ├── ls-cli.js               # Task management commands (exports cliMain)
+│   ├── ls-cli.js               # CLI commands (exports cliMain)
+│   ├── cc-start.js             # SessionStart hook
+│   ├── cc-end.js               # SessionEnd hook
+│   ├── cc-event.js             # Prompt, Stop, task and subagent event hook
+│   ├── cc-pr-created.js        # PostToolUse(Bash) hook that detects new PRs
+│   ├── cc-daemon.js            # Background daemon that syncs session events
 │   ├── compile.sh              # Build script for lightsprint binary
-│   └── lib/
-│       ├── auth.js             # On-demand OAuth flow (browser → callback → save)
-│       ├── config.js           # Per-folder token resolution + on-demand auth trigger
-│       ├── client.js           # HTTP client with automatic token refresh
-│       ├── task-map.js         # CC↔LS task ID mapping
-│       └── status-mapper.js    # Status mapping logic
-├── skills/
-│   ├── tasks/SKILL.md          # /lightsprint:tasks
-│   ├── create/SKILL.md         # /lightsprint:create
-│   ├── update/SKILL.md         # /lightsprint:update
-│   ├── get/SKILL.md            # /lightsprint:get
-│   ├── claim/SKILL.md          # /lightsprint:claim
-│   └── comment/SKILL.md        # /lightsprint:comment
+│   ├── deploy-tag.sh           # Release tagging
+│   ├── dev-local.sh            # Local development setup
+│   ├── dev-restore.sh          # Restore production config after dev-local.sh
+│   ├── install.ps1             # Windows installer
+│   ├── __tests__/              # bun tests
+│   └── lib/                    # auth, client, config, connection, options, output,
+│                               # schema, sentry, status-mapper, task-map and helpers
+├── skills/                     # One SKILL.md per /lightsprint: command (17 skills)
+├── pi-extension/               # Lightsprint extension for the pi coding agent
+├── docs/                       # Plans, specs and LOCAL_TESTING.md
 ├── install.sh                  # One-line plugin installer
+├── npx-install.js              # `npx lightsprint` installer
 ├── uninstall.sh                # Clean removal
+├── CHANGELOG.md
 ├── package.json
 └── README.md
 ```
 
-Zero npm dependencies — uses Node.js built-in `fetch`, `crypto`, and `fs`.
+The only npm dependency is `@sentry/node` for crash reporting. HTTP, crypto and file access use Node.js built-ins.
 
 ### Local files
 
 | File | Purpose |
 |---|---|
 | `~/.lightsprint/connection.json` | Active workspace connection — OAuth tokens (access + refresh + expiry) and workspace ID/name |
-| `~/.lightsprint/active-task.json` | Currently in-progress task |
+| `~/.lightsprint/task-map.json` | Claude Code ↔ Lightsprint task ID mapping |
+| `~/.lightsprint/daemon.log` | Daemon and hook log |
+
+Set `LIGHTSPRINT_CONFIG_DIR` to use a directory other than `~/.lightsprint`.
 
 ---
 
@@ -191,4 +218,4 @@ Verify the plugin is loaded:
 claude --debug
 ```
 
-Check that `hooks/hooks.json` is being picked up and `PostToolUse` matchers are registered.
+Check that `hooks/hooks.json` is being picked up and its hooks are registered (`SessionStart`, `SessionEnd`, `UserPromptSubmit`, `Stop`, `TaskCompleted`, `PostToolUse`, `SubagentStart`, `SubagentStop`). Hook activity is logged to `~/.lightsprint/daemon.log`.
