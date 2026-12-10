@@ -22,7 +22,6 @@ import { writeConnection } from '../lib/connection.js';
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const CLI_PATH = join(import.meta.dir, '../lightsprint.js');
-const REPO_KEY = 'SprintsAI/lightsprint-claude-code-plugin'; // matches git remote
 
 // Use an isolated temp config dir so tests never touch ~/.lightsprint
 const TEST_CONFIG_DIR = join(tmpdir(), `lightsprint-e2e-${randomBytes(8).toString('hex')}`);
@@ -42,7 +41,6 @@ process.env.LIGHTSPRINT_CONFIG_DIR = TEST_CONFIG_DIR;
 function createMockServer() {
 	const requests = [];
 	const tasks = new Map();
-	const repoId = 'mock-repo-id';
 	let sessionCounter = 0;
 
 	// Seed some tasks
@@ -96,16 +94,6 @@ function createMockServer() {
 					access_token: 'refreshed-token-' + Date.now(),
 					refresh_token: 'refreshed-refresh-token',
 					expires_in: 3600,
-				});
-			}
-
-			// Repo info
-			if (path === '/api/repo-key/info' && method === 'GET') {
-				return Response.json({
-					user: { name: 'test-user', email: 'test@example.com', id: 'user-1' },
-					repo: { id: repoId, name: 'lightsprint-claude-code-plugin', fullName: REPO_KEY, workspaceId: 'mock-workspace-id' },
-					project: { id: repoId, name: 'lightsprint-claude-code-plugin', fullName: REPO_KEY, workspaceId: 'mock-workspace-id' },
-					scopes: ['repo:read', 'repo:write'],
 				});
 			}
 
@@ -270,7 +258,7 @@ function createMockServer() {
 		},
 	});
 
-	return { server, port: server.port, requests, tasks, repoId };
+	return { server, port: server.port, requests, tasks };
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -655,15 +643,6 @@ describe('E2E: Session Lifecycle', () => {
 
 				if (url.pathname.match(/\/api\/tasks\//) && req.method === 'PATCH') {
 					return Response.json({ task: { id: 'patched', status: 'done' } });
-				}
-
-				// Repo info
-				if (url.pathname === '/api/repo-key/info' && req.method === 'GET') {
-					return Response.json({
-						repo: { id: 'mock-repo-id', name: 'test-repo' },
-						project: { id: 'mock-repo-id', name: 'test-repo' },
-						scopes: ['repo:read', 'repo:write'],
-					});
 				}
 
 				return Response.json({ error: 'Not found' }, { status: 404 });
