@@ -345,6 +345,7 @@ Commands:
       --provider <provider>   Provider: anthropic, cursor, codex (required)
       --model <model>         Override default model
       --base-ref <ref>        Base branch
+      --branch <name>         Launch on this existing remote branch
       --environment-id <id>   Environment for codex/anthropic
       --auto-merge            Arm auto-merge: it merges the PR once it
                               reaches 100/100 readiness with green CI. Needs merge
@@ -1868,6 +1869,7 @@ async function cmdAgentLaunch(args, opts) {
 	let provider = null;
 	let model = null;
 	let baseRef = null;
+	let branch = null;
 	let environmentId = null;
 	// Tri-state, matching the server: true arms, false disarms, null (omitted)
 	// inherits the task's current auto-merge setting.
@@ -1883,6 +1885,8 @@ async function cmdAgentLaunch(args, opts) {
 			model = args[++i];
 		} else if (args[i] === '--base-ref' && args[i + 1]) {
 			baseRef = args[++i];
+		} else if (args[i] === '--branch' && args[i + 1]) {
+			branch = args[++i];
 		} else if (args[i] === '--environment-id' && args[i + 1]) {
 			environmentId = args[++i];
 		} else if (args[i] === '--auto-merge' || args[i] === '--no-auto-merge') {
@@ -1905,7 +1909,7 @@ async function cmdAgentLaunch(args, opts) {
 			// Positional: treat as task ID
 			taskIdInputs.push(args[i]);
 		} else {
-			throw new Error(`Unknown argument: ${args[i]}. Use --task, --provider, --model, --base-ref, --environment-id, --auto-merge, --no-auto-merge, --yes.`);
+			throw new Error(`Unknown argument: ${args[i]}. Use --task, --provider, --model, --base-ref, --branch, --environment-id, --auto-merge, --no-auto-merge, --yes.`);
 		}
 	}
 
@@ -1918,6 +1922,7 @@ async function cmdAgentLaunch(args, opts) {
 	const body = {};
 	if (model) body.model = model;
 	if (baseRef) body.baseRef = baseRef;
+	if (branch) body.resumeBranch = branch;
 	if (environmentId) body.environmentId = environmentId;
 	if (autoMerge !== null) body.autoMerge = autoMerge;
 
