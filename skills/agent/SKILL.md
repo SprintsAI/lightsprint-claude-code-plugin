@@ -42,6 +42,7 @@ lightsprint agent launch --task LS-100 --task LS-101 --task LS-102 --provider an
 Optional flags:
 - `--model <model>` — override the provider's default model
 - `--base-ref <branch>` — base branch (defaults to repo's default branch)
+- `--branch <name>` — launch on this existing remote branch (e.g. one pushed from local), sent as `resumeBranch`. Unlike `--base-ref`, which branches *from* a base and targets the PR at it, this works on the branch itself
 - `--environment-id <id>` — environment for codex (required) or anthropic (optional)
 - `--auto-merge` / `--no-auto-merge` — arm or explicitly disable auto-merge (bare flags,
   take no value)
