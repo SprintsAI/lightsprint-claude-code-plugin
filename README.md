@@ -97,6 +97,7 @@ All skills operate on the connected workspace.
 | `/lightsprint:get <id>` | Get full details of a task — title, status, description, todo list, related files, complexity |
 | `/lightsprint:claim <id>` | Claim a task — sets it to in_progress and shows full details |
 | `/lightsprint:comment <id> <text>` | Add a comment to a task |
+| `/lightsprint:preview` | Get a live preview URL for the current pushed branch ("preview my change"). See `lightsprint preview`. |
 | `/lightsprint:ask` | Interact with Lightsprint read-only agent sessions. See `lightsprint session --help`. |
 
 Stacks group tasks within a workspace. List them with `lightsprint stacks`, inspect one with `lightsprint stacks get <stackId|prefix|name>`, and target a stack on `tasks`/`create` via `--stack <ref>`.
@@ -114,6 +115,18 @@ lightsprint session get <sessionId>
 ```
 
 Run `lightsprint session --help` for the full subcommand list.
+
+### Branch previews
+
+`lightsprint preview` returns a live Lightsprint preview URL for a pushed branch. It defaults to the current branch and the `origin` remote.
+
+```bash
+lightsprint preview                       # start or wake the preview, print URL, state, task and hint
+lightsprint preview --status              # read it without side effects
+lightsprint preview --branch feat/x --repo acme/web --stack <stackId>
+```
+
+The preview builds from the pushed branch. It updates on every push, pauses after 10 minutes without traffic and wakes when the URL opens. The `/lightsprint:preview` skill triggers on "preview my change" and "run this on Lightsprint". It asks before it commits or pushes.
 
 ### Claiming tasks
 

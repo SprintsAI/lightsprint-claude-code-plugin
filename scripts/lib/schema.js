@@ -30,6 +30,17 @@ const COMMAND_SCHEMAS = {
 		supportsDryRun: false,
 		supportsJsonBody: false
 	},
+	preview: {
+		description: 'Create or check a live Lightsprint preview of a pushed git branch. Defaults to the current branch and the origin remote. Prints the URL, state, task link and hint.',
+		params: {
+			branch: { type: 'string', flag: '--branch', description: 'Branch to preview (default: current git branch). Must be pushed.' },
+			repo: { type: 'string', flag: '--repo', description: 'owner/name or git remote URL (default: origin remote)' },
+			stack: { type: 'string', flag: '--stack', description: 'Stack ID, when the repo belongs to several stacks' },
+			status: { type: 'boolean', flag: '--status', description: 'Read the preview without starting or waking it' }
+		},
+		supportsDryRun: false,
+		supportsJsonBody: false
+	},
 	stacks: {
 		description: 'List stacks in the active workspace',
 		params: {},
