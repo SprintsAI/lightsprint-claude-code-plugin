@@ -153,3 +153,12 @@ describe('agent launch --auto-merge', () => {
 		expect(schema.params.noAutoMerge).toMatchObject({ flag: '--no-auto-merge' });
 	});
 });
+
+describe('delete', () => {
+	test('dry-run targets the workspace-scoped task route', async () => {
+		const stdout = await runCli('delete', 'LS-7', '--dry-run', '--output', 'json');
+		const result = JSON.parse(stdout);
+		expect(result.endpoint).toBe('DELETE /api/workspaces/{workspaceId}/tasks/LS-7');
+		expect(result.endpoint).not.toContain('DELETE /api/tasks/');
+	});
+});

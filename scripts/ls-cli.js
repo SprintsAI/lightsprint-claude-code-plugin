@@ -1397,11 +1397,12 @@ async function cmdDelete(args, opts) {
 	validateId(taskIdInput, 'Task ID');
 
 	if (opts.dryRun) {
-		return outputDryRun('delete', { taskId: taskIdInput }, `DELETE /api/tasks/${taskIdInput}`, opts);
+		return outputDryRun('delete', { taskId: taskIdInput }, `DELETE /api/workspaces/{workspaceId}/tasks/${taskIdInput}`, opts);
 	}
 
 	const taskId = await resolveTaskId(taskIdInput);
-	await apiRequest(`/api/tasks/${taskId}`, {
+	const workspaceId = await getWorkspaceId();
+	await apiRequest(`/api/workspaces/${workspaceId}/tasks/${taskId}`, {
 		method: 'DELETE'
 	});
 

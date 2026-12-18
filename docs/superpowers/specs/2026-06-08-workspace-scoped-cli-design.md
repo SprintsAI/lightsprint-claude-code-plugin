@@ -132,7 +132,8 @@ Every reference below is deleted or rewritten against `connection.json`:
 | `create-plan` | `/api/repos/{repoId}/plans` | workspace/stack-scoped plan create |
 | `whoami` / `status` | `/api/repo-key/info` | `/api/workspaces/{wsId}` + `/api/user/profile` |
 | `open` | `/repos/{repoId}` | `/workspaces/{wsId}/tasks` |
-| `get`/`update`/`claim`/`comment`/`delete`/`link-pr`/`cloud-agents`/`merge` | `/api/tasks/{id}/...` | unchanged (already membership-gated) |
+| `get`/`update`/`claim`/`comment`/`link-pr`/`cloud-agents`/`merge` | `/api/tasks/{id}/...` | unchanged (already membership-gated) |
+| `delete` | `DELETE /api/workspaces/{workspaceId}/tasks/{id}` | workspace-scoped |
 | `create` | `POST /api/tasks` (+`workspaceId`) | unchanged + optional `stackId` |
 | `stacks` | — | new: `GET /api/workspaces/{wsId}/stacks` |
 | `stacks get <id>` | — | new: `GET /api/workspaces/{wsId}/stacks/{id}` |
