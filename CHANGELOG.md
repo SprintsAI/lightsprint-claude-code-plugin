@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `lightsprint preview [--branch] [--repo] [--stack] [--status]`. It calls the branch preview API (`/api/workspaces/{workspaceId}/previews`) and prints the preview URL, state, task link and hint. It defaults to the current branch and the `origin` remote.
+- Added the `preview` skill. It triggers on "preview my change", "run this on Lightsprint" and "deploy/spin up a preview". It checks that the change is pushed and asks before it commits or pushes.
 - Removed the `review-hub scores` command and its `review-hub-scores` skill. The Lightsprint server retired the AI readiness overlay route (`/api/review-hub/{prId}/ai-overlay`), so every call returned 404. `lightsprint review-hub scores`, the old `review-hub-scores` spelling and `review-hub scores --help` now fail locally with the `gone` error code and a pointer to `review-hub signals`. They send no request and no error report.
 
 ## 0.7.0

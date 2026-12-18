@@ -71,6 +71,18 @@ describe('CLI routing', () => {
 		expect(err.message).toContain('review-hub signals');
 	});
 
+	test('describe preview documents the branch preview flags', async () => {
+		const schema = JSON.parse(await runCli('describe', 'preview'));
+		expect(schema.params.branch).toMatchObject({ flag: '--branch' });
+		expect(schema.params.status).toMatchObject({ type: 'boolean', flag: '--status' });
+	});
+
+	test('preview rejects an invalid branch before any request', async () => {
+		const { stderr, exitCode } = await runCliFull('preview', '--branch', 'a..b', '--output', 'json');
+		expect(exitCode).toBe(1);
+		expect(stderr).toContain('Invalid branch name');
+	});
+
 });
 
 describe('agent launch --auto-merge', () => {

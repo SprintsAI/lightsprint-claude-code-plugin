@@ -29,6 +29,7 @@
  *   session events <sessionId> [--last N] [--follow [--timeout-ms N]]
  *   session cancel <sessionId>
  *   session delete <sessionId>
+ *   preview [--branch <b>] [--repo <owner/name>] [--stack <id>] [--status]
  *   (ask is a deprecated alias for session; session messages is a deprecated alias for send/events)
  */
 
@@ -73,7 +74,7 @@ const VALID_COMMANDS = [
 	'tasks', 'projects', 'stacks', 'create', 'update', 'get', 'claim', 'current-task',
 	'link-pr', 'unlink-pr', 'delete', 'comment', 'whoami',
 	'open', 'status', 'connect', 'disconnect', 'upgrade', 'config', 'describe',
-	'agent', 'merge', 'review-hub', 'session'
+	'agent', 'merge', 'review-hub', 'session', 'preview'
 ];
 
 function suggestCommand(input) {
@@ -201,6 +202,7 @@ export async function cliMain(command, args, context = {}) {
 			case 'merge': return await cmdMerge(remainingArgs, opts);
 			case 'review-hub': return await cmdReviewHub(remainingArgs, opts);
 			case 'session': return await cmdSession(remainingArgs, opts);
+			case 'preview': return await cmdPreview(remainingArgs, opts);
 			default: {
 				const suggestion = suggestCommand(command);
 				const hint = suggestion ? ` Did you mean '${suggestion}'?` : '';
@@ -1345,6 +1347,67 @@ async function cmdLinkPr(args, opts) {
 		console.log(`PR: ${pr.prUrl}`);
 		console.log(`Status: ${pr.status}`);
 		if (pr.title) console.log(`Title: ${pr.title}`);
+	});
+}
+
+// ─── preview ─────────────────────────────────────────────────────────────
+
+/** The current git branch, or null outside a repo or on a detached HEAD. */
+function currentGitBranch() {
+	try {
+		const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+		return branch && branch !== 'HEAD' ? branch : null;
+	} catch {
+		return null;
+	}
+}
+
+/** The `origin` remote URL, or null. The server normalises it to owner/name. */
+function originRemoteUrl() {
+	try {
+		return execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim() || null;
+	} catch {
+		return null;
+	}
+}
+
+// Git refuses these in branch names; refusing them here keeps hallucinated input out of the request.
+const INVALID_BRANCH = /[\x00-\x20~^:?*[\\]|\.\.|@\{|^\/|\/$|\.lock$|^-/;
+
+async function cmdPreview(args, opts) {
+	let branch = null;
+	let repo = null;
+	let stackId = null;
+	let statusOnly = false;
+	for (let i = 0; i < args.length; i++) {
+		if (args[i] === '--branch' && args[i + 1]) branch = args[++i];
+		else if (args[i] === '--repo' && args[i + 1]) repo = args[++i];
+		else if (args[i] === '--stack' && args[i + 1]) stackId = args[++i];
+		else if (args[i] === '--status') statusOnly = true;
+		else throw new Error(`Unknown argument: ${args[i]}. Use [--branch <b>] [--repo <owner/name>] [--stack <id>] [--status].`);
+	}
+	branch = branch || currentGitBranch();
+	if (!branch) throw new Error('No branch: run inside a git repo on a branch, or pass --branch <name>.');
+	branch = branch.replace(/^refs\/heads\//, '');
+	if (branch.length > 255 || INVALID_BRANCH.test(branch)) throw new Error(`Invalid branch name: ${branch}`);
+	repo = repo || originRemoteUrl();
+	if (repo && (repo.length > 500 || /[\x00-\x1f]/.test(repo))) throw new Error('Invalid --repo value.');
+	if (stackId) validateId(stackId, 'Stack ID');
+
+	const workspaceId = await getWorkspaceId();
+	const fields = { branch, ...(repo ? { repo } : {}), ...(stackId ? { stackId } : {}) };
+	const path = `/api/workspaces/${workspaceId}/previews`;
+	const data = statusOnly
+		? await apiRequest(`${path}?${new URLSearchParams(fields).toString()}`)
+		: await apiRequest(path, { method: 'POST', body: JSON.stringify(fields) });
+
+	outputResult(data, opts, () => {
+		console.log(`Branch:  ${data.branch}${data.repo ? ` (${data.repo})` : ''}`);
+		console.log(`State:   ${data.state}`);
+		if (data.url) console.log(`URL:     ${data.url}`);
+		if (data.taskRef || data.taskUrl) console.log(`Task:    ${data.taskRef || ''} ${data.taskUrl || ''}`.trimEnd());
+		console.log(`Tracking: ${data.tracking}`);
+		if (data.hint) console.log(`\n${data.hint}`);
 	});
 }
 
