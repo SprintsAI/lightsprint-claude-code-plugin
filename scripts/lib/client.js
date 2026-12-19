@@ -187,6 +187,12 @@ export function safeJsonParse(body) {
 
 /**
  * Fetch with retry for 5xx and network errors.
+ *
+ * 429 responses are retried for every method because the server rejected the
+ * request before processing it. 5xx responses and network errors are only
+ * retried for idempotent/safe methods — retrying a POST/PATCH after a lost
+ * response can duplicate side effects (tasks, comments, agent launches).
+ *
  * @param {string} url
  * @param {object} options - fetch options
  * @param {Function} [fetchFn=fetch] - fetch implementation (for testing)
@@ -196,6 +202,8 @@ export function safeJsonParse(body) {
 export async function retryableFetch(url, options = {}, fetchFn = fetch, retryOpts = {}) {
 	const maxRetries = retryOpts.maxRetries ?? 3;
 	const baseDelayMs = retryOpts.baseDelayMs ?? 1000;
+	const method = String(options.method || 'GET').toUpperCase();
+	const canRetryFailures = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'].includes(method);
 	let lastResponse;
 	let lastError;
 
@@ -228,28 +236,29 @@ export async function retryableFetch(url, options = {}, fetchFn = fetch, retryOp
 
 			if (response.status < 500) return response;
 
-			// 5xx — retry with backoff
+			// 5xx — retry with backoff only for idempotent methods
 			lastResponse = response;
-			if (attempt < maxRetries) {
+			if (canRetryFailures && attempt < maxRetries) {
 				const jitter = 0.8 + Math.random() * 0.4;
 				await new Promise(r => setTimeout(r, baseDelayMs * Math.pow(2, attempt) * jitter));
 				continue;
 			}
 			if (_onError) {
-				_onError(new Error(`API ${response.status} after ${maxRetries} retries: ${url}`), {
-					source: 'client', extras: { status: response.status, url, attempts: maxRetries + 1 },
+				const attempts = attempt + 1;
+				_onError(new Error(`API ${response.status} after ${attempt} retries: ${url}`), {
+					source: 'client', extras: { status: response.status, url, attempts },
 				});
 			}
 			return response;
 		} catch (err) {
 			lastError = err;
-			if (attempt < maxRetries) {
+			if (canRetryFailures && attempt < maxRetries) {
 				const jitter = 0.8 + Math.random() * 0.4;
 				await new Promise(r => setTimeout(r, baseDelayMs * Math.pow(2, attempt) * jitter));
 				continue;
 			}
 			if (_onError) {
-				_onError(err, { source: 'client', extras: { url, attempts: maxRetries + 1 } });
+				_onError(err, { source: 'client', extras: { url, attempts: attempt + 1 } });
 			}
 			throw err;
 		}
