@@ -23,13 +23,12 @@
 import { createServer } from 'http';
 import { readSessionState, writeSessionState, deleteSessionState, isPidAlive, createLogger, findFreePort, cleanupStaleSessions } from './lib/cc-utils.js';
 import { apiRequest, setConfig, setErrorReporter } from './lib/client.js';
+import { isTokenFresh, refreshTokensWithLock } from './lib/token-refresh.js';
 import { setMapping, getMapping, removeSessionMappings } from './lib/task-map.js';
 import { ccToLsStatus } from './lib/status-mapper.js';
-import { withFileLock } from './lib/filelock.js';
-import { getConfig, readConnection, writeConnection } from './lib/config.js';
+import { getConfig } from './lib/config.js';
 import { createHash, randomBytes } from 'crypto';
-import { hostname, homedir } from 'os';
-import { join } from 'path';
+import { hostname } from 'os';
 import { validateId, setValidationBreadcrumbReporter } from './lib/validate.js';
 import { initSentry, setSentryContext, addBreadcrumb, captureException, shutdownSentry, wireCrashHandlers } from './lib/sentry.js';
 
@@ -169,60 +168,46 @@ async function shutdown(reason) {
 
 // -- Token Refresh --
 
+let refreshPromise = null;
+
 async function refreshTokenIfNeeded() {
-	const fiveMinutes = 5 * 60 * 1000;
-	if (EXPIRES_AT && EXPIRES_AT > Date.now() + fiveMinutes) {
+	if (isTokenFresh(EXPIRES_AT)) {
 		return true; // Token still valid
 	}
 	if (!REFRESH_TOKEN) {
 		log('Token expired and no refresh token available');
 		return false;
 	}
-	try {
-		const response = await fetch(`${BASE_URL}/oauth/token`, {
-			method: 'POST',
-			signal: AbortSignal.timeout(30000),
-			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-			body: new URLSearchParams({
-				grant_type: 'refresh_token',
-				refresh_token: REFRESH_TOKEN
-			})
-		});
-		if (!response.ok) {
-			log('Token refresh failed', { status: response.status });
-			addBreadcrumb('token', 'Token refresh failed', 'error', { status: response.status });
-			return false;
-		}
-		const data = await response.json();
-		ACCESS_TOKEN = data.access_token;
-		REFRESH_TOKEN = data.refresh_token;
-		EXPIRES_AT = Date.now() + (data.expires_in * 1000);
 
-		// Persist to connection.json with file lock so other processes pick up the new tokens
-		try {
-			const configDir = process.env.LIGHTSPRINT_CONFIG_DIR || join(homedir(), '.lightsprint');
-			const lockPath = join(configDir, 'connection.json.lock');
-			await withFileLock(lockPath, () => {
-				const conn = readConnection();
-				if (conn) {
-					conn.accessToken = ACCESS_TOKEN;
-					conn.refreshToken = REFRESH_TOKEN;
-					conn.expiresAt = EXPIRES_AT;
-					writeConnection(conn);
-				}
+	if (!refreshPromise) {
+		refreshPromise = (async () => {
+			const result = await refreshTokensWithLock({
+				baseUrl: BASE_URL,
+				workspaceId: WORKSPACE_ID,
+				accessToken: ACCESS_TOKEN,
+				refreshToken: REFRESH_TOKEN,
+				expiresAt: EXPIRES_AT,
+				timeoutMs: 30000,
 			});
-		} catch (err) {
-			log('Failed to persist refreshed tokens', { error: err.message });
-		}
-
-		log('Token refreshed successfully');
-		addBreadcrumb('token', 'Token refreshed successfully');
-		return true;
-	} catch (err) {
-		log('Token refresh error', { error: err.message });
-		captureException(new Error('Token refresh failed'), { source: 'cc-daemon', extras: { error: err.message } });
-		return false;
+			if (!result.ok) {
+				if (result.reason === 'http_error') {
+					log('Token refresh failed', { status: result.status });
+					addBreadcrumb('token', 'Token refresh failed', 'error', { status: result.status });
+				} else if (result.reason === 'error') {
+					log('Token refresh error', { error: result.error.message });
+					captureException(new Error('Token refresh failed'), { source: 'cc-daemon', extras: { error: result.error.message } });
+				}
+				return false;
+			}
+			ACCESS_TOKEN = result.tokens.accessToken;
+			REFRESH_TOKEN = result.tokens.refreshToken;
+			EXPIRES_AT = result.tokens.expiresAt;
+			log('Token refreshed successfully');
+			addBreadcrumb('token', 'Token refreshed successfully');
+			return true;
+		})().finally(() => { refreshPromise = null; });
 	}
+	return refreshPromise;
 }
 
 // -- WebSocket Client --
