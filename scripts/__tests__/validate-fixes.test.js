@@ -52,6 +52,17 @@ describe('validatePositiveInt', () => {
 	test('rejects Infinity', () => {
 		expect(() => validatePositiveInt(Infinity, 'limit')).toThrow(/must be a non-negative integer/);
 	});
+
+	test('accepts strict non-negative integer strings', () => {
+		expect(validatePositiveInt('25', 'limit')).toBe(25);
+		expect(validatePositiveInt('0', 'offset')).toBe(0);
+	});
+
+	test('rejects partial, negative, fractional, and non-numeric strings', () => {
+		for (const value of ['10abc', '-1', '1.5', 'abc', '', ' 1 2 ']) {
+			expect(() => validatePositiveInt(value, 'limit')).toThrow(/must be a non-negative integer/);
+		}
+	});
 });
 
 describe('validatePid', () => {

@@ -168,11 +168,20 @@ export function validatePid(pid) {
 
 /**
  * Validate a non-negative integer (for --limit, --offset).
- * @param {number} value
+ * Numeric strings are accepted only in strict decimal form — `parseInt`-style
+ * prefix coercion (`10abc`) and partial numbers (`1.5`) are rejected.
+ * @param {number|string} value
  * @param {string} fieldName
  * @returns {number}
  */
 export function validatePositiveInt(value, fieldName) {
+	if (typeof value === 'string') {
+		const trimmed = value.trim();
+		if (!/^\d+$/.test(trimmed)) {
+			throw new Error(`${fieldName} must be a non-negative integer.`);
+		}
+		value = Number(trimmed);
+	}
 	if (!Number.isFinite(value) || value < 0 || !Number.isInteger(value)) {
 		throw new Error(`${fieldName} must be a non-negative integer.`);
 	}
