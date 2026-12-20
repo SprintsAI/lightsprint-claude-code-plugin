@@ -169,6 +169,70 @@ describe('retryableFetch', () => {
 		expect(result.status).toBe(200);
 		expect(attempt).toBe(2);
 	});
+
+	test('does NOT retry POST on 5xx responses', async () => {
+		const { retryableFetch } = await import('../lib/client.js');
+		let attempt = 0;
+		const mockFetch = async () => {
+			attempt++;
+			return new Response('server error', { status: 503 });
+		};
+		const result = await retryableFetch('http://test.local/api/tasks', { method: 'POST' }, mockFetch, { maxRetries: 3, baseDelayMs: 1 });
+		expect(result.status).toBe(503);
+		expect(attempt).toBe(1);
+	});
+
+	test('does NOT retry POST on network errors', async () => {
+		const { retryableFetch } = await import('../lib/client.js');
+		let attempt = 0;
+		const mockFetch = async () => {
+			attempt++;
+			throw new Error('fetch failed');
+		};
+		await expect(
+			retryableFetch('http://test.local/api/tasks', { method: 'POST' }, mockFetch, { maxRetries: 3, baseDelayMs: 1 })
+		).rejects.toThrow('fetch failed');
+		expect(attempt).toBe(1);
+	});
+
+	test('does NOT retry lowercase post on 5xx responses', async () => {
+		const { retryableFetch } = await import('../lib/client.js');
+		let attempt = 0;
+		const mockFetch = async () => {
+			attempt++;
+			return new Response('server error', { status: 500 });
+		};
+		const result = await retryableFetch('http://test.local/api/tasks', { method: 'post' }, mockFetch, { maxRetries: 3, baseDelayMs: 1 });
+		expect(result.status).toBe(500);
+		expect(attempt).toBe(1);
+	});
+
+	test('does NOT retry PATCH on 5xx responses', async () => {
+		const { retryableFetch } = await import('../lib/client.js');
+		let attempt = 0;
+		const mockFetch = async () => {
+			attempt++;
+			return new Response('bad gateway', { status: 502 });
+		};
+		const result = await retryableFetch('http://test.local/api/tasks/1', { method: 'PATCH' }, mockFetch, { maxRetries: 3, baseDelayMs: 1 });
+		expect(result.status).toBe(502);
+		expect(attempt).toBe(1);
+	});
+
+	test('still retries POST on 429 rate limits', async () => {
+		const { retryableFetch } = await import('../lib/client.js');
+		let attempt = 0;
+		const mockFetch = async () => {
+			attempt++;
+			if (attempt === 1) {
+				return new Response('rate limited', { status: 429, headers: { 'Retry-After': '0' } });
+			}
+			return new Response('{"ok":true}', { status: 201 });
+		};
+		const result = await retryableFetch('http://test.local/api/tasks', { method: 'POST' }, mockFetch, { baseDelayMs: 1 });
+		expect(result.status).toBe(201);
+		expect(attempt).toBe(2);
+	});
 });
 
 describe('parseInt safety', () => {
