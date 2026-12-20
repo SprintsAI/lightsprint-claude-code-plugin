@@ -33,7 +33,7 @@
  */
 
 import { createHash } from 'crypto';
-import { execFileSync, execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { mkdirSync, mkdtempSync, chmodSync, copyFileSync, unlinkSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
@@ -42,6 +42,7 @@ import { authenticate } from './lib/auth.js';
 import { getConfig, getDefaultBaseUrl, readConnection, clearConnection, getGitRepoFullName, readPreferences, getPreference, setPreference, deletePreference, KNOWN_PREFERENCES } from './lib/config.js';
 import { validateId, validateStatus, validateComplexity, validatePosition, validateEnum, VALID_DEPS_FILTERS, validateTitle, validateDescription, validateCommentBody, validateBaseUrl, validateVersion, validatePositiveInt, validateAssignee, validatePid, validateProjectFilter, validateProvider, validateBoolean } from './lib/validate.js';
 import { findRunningDaemonForCcPid, getClaudeCodePid, reportError, findSessionByWorkspaceId } from './lib/cc-utils.js';
+import { openUrlSync } from './lib/browser.js';
 import { parseGlobalOptions } from './lib/options.js';
 import { outputResult, outputError, outputDryRun, classifyError, formatTaskText, buildTaskData, filterFields } from './lib/output.js';
 import { getCommandSchema, getAllCommandNames } from './lib/schema.js';
@@ -1603,22 +1604,9 @@ function cmdOpen(opts) {
 		throw new Error('Not connected to Lightsprint. Run "lightsprint connect" first.');
 	}
 
+	validateId(cfg.workspaceId, 'Workspace ID');
 	const url = `${cfg.baseUrl}/workspaces/${cfg.workspaceId}/tasks`;
-
-	let opened = false;
-	const platform = process.platform;
-	try {
-		if (platform === 'darwin') {
-			execSync(`open ${JSON.stringify(url)}`, { stdio: 'ignore' });
-		} else if (platform === 'win32') {
-			execSync(`start "" ${JSON.stringify(url)}`, { stdio: 'ignore' });
-		} else {
-			execSync(`xdg-open ${JSON.stringify(url)}`, { stdio: 'ignore' });
-		}
-		opened = true;
-	} catch {
-		// Fallback: just print the URL
-	}
+	const opened = openUrlSync(url);
 
 	const result = { url, opened };
 	outputResult(result, opts, () => {

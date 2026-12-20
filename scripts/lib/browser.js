@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
-import { spawn } from 'child_process';
+import { spawn, execFileSync } from 'child_process';
 
 const APP_SUPPORT = join(homedir(), 'Library', 'Application Support');
 
@@ -171,6 +171,49 @@ export function findBrowserProfileForEmail(email, appSupportPath) {
 	return scanChromiumProfiles(email, appSupportPath)
 		|| scanFirefoxProfiles(email, appSupportPath)
 		|| null;
+}
+
+/**
+ * Open an HTTP(S) URL synchronously in the system browser using argument
+ * arrays — never a shell command string.
+ * @param {string} url
+ * @param {{ platform?: NodeJS.Platform }} [options]
+ * @returns {boolean} true if the opener exited successfully
+ */
+export function openUrlSync(url, options = {}) {
+	const platform = options.platform || process.platform;
+
+	try {
+		const parsed = new URL(url);
+		if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+	} catch {
+		return false;
+	}
+
+	try {
+		if (platform === 'darwin') {
+			execFileSync('open', [url], { stdio: 'ignore' });
+			return true;
+		}
+		if (platform === 'linux') {
+			execFileSync('xdg-open', [url], { stdio: 'ignore' });
+			return true;
+		}
+		if (platform === 'win32') {
+			// Pass the URL through the environment so PowerShell never parses it as code.
+			execFileSync('powershell.exe', [
+				'-NoProfile', '-NonInteractive', '-Command',
+				'Start-Process -FilePath $env:LIGHTSPRINT_OPEN_URL',
+			], {
+				stdio: 'ignore',
+				env: { ...process.env, LIGHTSPRINT_OPEN_URL: url },
+			});
+			return true;
+		}
+		return false;
+	} catch {
+		return false;
+	}
 }
 
 /**
