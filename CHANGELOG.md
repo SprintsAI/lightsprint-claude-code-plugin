@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `create` and `update` now use the workspace task routes (`/api/workspaces/{workspaceId}/tasks`). `create` no longer sends `scope` or `workspaceId`. It sends `stackId` only for an explicit `--stack`, and the server picks the default stack otherwise.
+- `create --complexity` and `--depends-on` now take effect. The create route does not save them, so the CLI applies the size with a PATCH and adds each dependency through the dependency route. The output shows the saved task and counts only confirmed links.
+- When a step after creation fails, `create` exits 1. The output keeps the created task, the confirmed links and a `failures` list, so you can fix the task with `update` and not create it again. `update` also exits 1 when a dependency change fails.
+- `update --assignee <name>` resolves one workspace member by exact name, email or user ID and sends `assignee: { userId }`. No match or more than one match is an error. `--unassign` and JSON `"assignee": null` remove the assignee. JSON also takes `{ "userId" | "email" | "slackUserId": "..." }`.
+- Task Size now accepts S through XXL: `low`, `medium`, `high`, `critical`, `xxl`.
+- `create --json` rejects fields the server would drop, with a list of the allowed fields.
 - Removed the `review-hub scores` command and its `review-hub-scores` skill. The Lightsprint server retired the AI readiness overlay route (`/api/review-hub/{prId}/ai-overlay`), so every call returned 404. `lightsprint review-hub scores`, the old `review-hub-scores` spelling and `review-hub scores --help` now fail locally with the `gone` error code and a pointer to `review-hub signals`. They send no request and no error report.
 
 ## 0.7.0

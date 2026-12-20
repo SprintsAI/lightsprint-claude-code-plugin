@@ -128,6 +128,7 @@ export function formatTaskText(task, options = {}) {
 export function buildTaskData(task) {
 	return {
 		id: task.id,
+		ref: task.ref ?? null,
 		taskNumber: task.taskNumber ?? null,
 		title: task.title,
 		status: task.status || 'unknown',
@@ -135,6 +136,7 @@ export function buildTaskData(task) {
 		stackId: task.stackId ?? null,
 		workspaceId: task.workspaceId ?? null,
 		assignee: task.assignedUser?.name || task.assignee || null,
+		assigneeId: task.assignedUserId ?? task.assignedUser?.id ?? null,
 		complexity: (task.complexity && task.complexity !== 'unknown') ? task.complexity : null,
 		project: task.project ? { id: task.project.id, name: task.project.name, color: task.project.color || null, projectNumber: task.project.projectNumber } : null,
 		description: task.description || null,

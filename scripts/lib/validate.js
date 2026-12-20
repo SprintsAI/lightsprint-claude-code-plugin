@@ -50,7 +50,8 @@ export function validateId(id, label = 'ID') {
 // ─── Enum validation ────────────────────────────────────────────────────
 
 export const VALID_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
-export const VALID_COMPLEXITIES = ['low', 'medium', 'high'];
+// Task Size: S=low, M=medium, L=high, XL=critical, XXL=xxl (matches the app's TASK_SIZE_COMPLEXITIES).
+export const VALID_COMPLEXITIES = ['low', 'medium', 'high', 'critical', 'xxl'];
 export const VALID_DEPS_FILTERS = ['has-dependencies', 'has-no-dependencies', 'has-dependents', 'unblocked'];
 export const VALID_PROVIDERS = ['anthropic', 'cursor', 'codex'];
 

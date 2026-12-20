@@ -12,6 +12,7 @@ const COMMAND_SCHEMAS = {
 		description: 'List tasks from the active workspace board',
 		params: {
 			status: { type: 'enum', flag: '--status', values: VALID_STATUSES, description: 'Filter by status' },
+			complexity: { type: 'enum', flag: '--complexity', values: VALID_COMPLEXITIES, description: 'Filter by Task Size: low=S, medium=M, high=L, critical=XL, xxl=XXL' },
 			assignee: { type: 'string', flag: '--assignee', description: 'Filter by assignee name/email (case-insensitive substring)' },
 			project: { type: 'string', flag: '--project', description: 'Filter by project. Comma-separated project IDs or "none" for unassigned. Max 10.' },
 			stack: { type: 'string', flag: '--stack', description: 'Filter by stack (stack ID, task prefix, or name)' },
@@ -50,11 +51,11 @@ const COMMAND_SCHEMAS = {
 			title: { type: 'string', required: true, flag: '--title', maxLength: MAX_TITLE_LENGTH, description: 'Task title' },
 			description: { type: 'string', flag: '--description', maxLength: MAX_DESCRIPTION_LENGTH, description: 'Task description' },
 			status: { type: 'enum', flag: '--status', values: VALID_STATUSES, default: 'backlog', description: 'Initial status' },
-			complexity: { type: 'enum', flag: '--complexity', values: VALID_COMPLEXITIES, description: 'Complexity estimate' },
-			dependsOn: { type: 'string[]', flag: '--depends-on', description: 'Comma-separated task IDs this task depends on' },
+			complexity: { type: 'enum', flag: '--complexity', values: VALID_COMPLEXITIES, description: 'Task Size: low=S, medium=M, high=L, critical=XL, xxl=XXL. Applied after creation' },
+			dependsOn: { type: 'string[]', flag: '--depends-on', description: 'Comma-separated task IDs this task depends on. JSON: dependencyTaskIds' },
+			parent: { type: 'string', flag: '--parent', description: 'Link the new task as a subtask of this task' },
 			projectId: { type: 'string', flag: '--project', description: 'Assign to a project by ID' },
-			stack: { type: 'string', flag: '--stack', description: 'Create in a stack (stack ID, task prefix, or name)' },
-			ccPid: { type: 'integer', flag: '--cc-pid', description: 'Claude Code PID for session linking' }
+			stack: { type: 'string', flag: '--stack', description: 'Create in a stack (stack ID, task prefix, or name). Omit for the workspace default stack. JSON: stackId' }
 		},
 		supportsDryRun: true,
 		supportsJsonBody: true
@@ -66,9 +67,10 @@ const COMMAND_SCHEMAS = {
 			title: { type: 'string', flag: '--title', maxLength: MAX_TITLE_LENGTH, description: 'New title' },
 			description: { type: 'string', flag: '--description', maxLength: MAX_DESCRIPTION_LENGTH, description: 'New description' },
 			status: { type: 'enum', flag: '--status', values: VALID_STATUSES, description: 'New status' },
-			complexity: { type: 'enum', flag: '--complexity', values: VALID_COMPLEXITIES, description: 'New complexity' },
+			complexity: { type: 'enum', flag: '--complexity', values: VALID_COMPLEXITIES, description: 'New Task Size: low=S, medium=M, high=L, critical=XL, xxl=XXL' },
 			requiresSchemaChange: { type: 'boolean', flag: '--requires-schema-change', description: 'Whether the task involves a DB schema change (drives the schema-change badge)' },
-			assignee: { type: 'string', flag: '--assignee', description: 'Assign to team member' },
+			assignee: { type: 'string', flag: '--assignee', description: 'Assign to one workspace member by exact name, email, or user ID. JSON: { userId | email | slackUserId } or null' },
+			unassign: { type: 'boolean', flag: '--unassign', description: 'Remove the assignee' },
 			position: { type: 'integer', flag: '--position', description: 'New position within section (0-based)' },
 			addDep: { type: 'string', flag: '--add-dep', repeatable: true, description: 'Add dependency (repeatable)' },
 			removeDep: { type: 'string', flag: '--remove-dep', repeatable: true, description: 'Remove dependency (repeatable)' },

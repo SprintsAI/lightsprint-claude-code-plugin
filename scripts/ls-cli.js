@@ -8,8 +8,8 @@
  * Commands:
  *   tasks [--status backlog|todo|in_progress|in_review|done] [--assignee <name>] [--project <filter>] [--sort position|updated_at|created_at] [--limit N] [--offset N]
  *   projects [--status active|completed|archived]
- *   create <title> [--description <text>] [--complexity <level>] [--status <status>] [--project <projectId>] [--depends-on <id1,id2,...>] [--cc-pid <pid>]
- *   update <taskId> [--title <text>] [--description <text>] [--status <status>] [--complexity <level>] [--assignee <name>] [--add-dep <taskId>] [--remove-dep <taskId>]
+ *   create <title> [--description <text>] [--complexity <level>] [--status <status>] [--project <projectId>] [--stack <ref>] [--depends-on <id1,id2,...>] [--parent <taskId>]
+ *   update <taskId> [--title <text>] [--description <text>] [--status <status>] [--complexity <level>] [--assignee <name>] [--unassign] [--add-dep <taskId>] [--remove-dep <taskId>]
  *   get <taskId>
  *   claim <taskId> [--cc-pid <pid>]
  *   current-task [--cc-pid <pid>]
@@ -239,7 +239,7 @@ Commands:
     List tasks from the active workspace board
     Options:
       --status <status>     Filter by status (comma-separated): backlog, todo, in_progress, in_review, done
-      --complexity <level>  Filter by complexity: low, medium, high
+      --complexity <level>  Filter by Task Size: low (S), medium (M), high (L), critical (XL), xxl (XXL)
       --assignee <name>     Filter by assignee name/email
       --mine                Show only tasks assigned to me
       --unassigned           Only show tasks with no assignee
@@ -280,13 +280,16 @@ Commands:
     Options:
       --title <text>              Task title (alternative to positional)
       --description <text>        Task description
-      --complexity <level>        low, medium, or high
+      --complexity <level>        Task Size: low (S), medium (M), high (L), critical (XL), xxl (XXL)
       --status <status>           backlog, todo, in_progress, in_review, or done (default: backlog)
       --project <projectId>       Assign to a project by ID
-      --stack <ref>               Create in a stack (stack ID, task prefix, or name)
+      --stack <ref>               Create in a stack (stack ID, task prefix, or name). Default: workspace default stack
       --depends-on <ids>          Comma-separated task IDs this task depends on
-      --cc-pid <pid>              Claude Code PID for session linking
-      --json-body <json>          Raw JSON request body (replaces individual flags)
+      --parent <taskId>           Link the new task as a subtask of this task
+      --json-body <json>          Raw JSON body: title, description, status, projectId, stackId,
+                                  complexity, dependencyTaskIds, ... (no scope/workspaceId)
+    If a step after creation fails (size, dependency, parent), the command exits 1
+    and reports the created task ID and the failed steps. Do not create it again.
     Example:
       lightsprint create "Fix login bug" --description "Users can't log in" --complexity high
       lightsprint create --title "Fix login bug" --description "Users can't log in"
@@ -298,13 +301,14 @@ Commands:
       --title <text>              New task title
       --description <text>        New description
       --status <status>           New status: backlog, todo, in_progress, in_review, done
-      --complexity <level>        New complexity: low, medium, high
+      --complexity <level>        New Task Size: low (S), medium (M), high (L), critical (XL), xxl (XXL)
       --requires-schema-change <bool>  Whether the task involves a DB schema change (true/false)
-      --assignee <name>           Assign task to a team member
+      --assignee <name>           Assign to one workspace member by exact name, email, or user ID
+      --unassign                  Remove the assignee
       --project <projectId>       Move task to a project by ID
       --add-dep <taskId>          Add a dependency (repeatable)
       --remove-dep <taskId>       Remove a dependency (repeatable)
-      --json-body <json>          Raw JSON request body (replaces individual flags)
+      --json-body <json>          Raw JSON body. "assignee": {"userId"|"email"|"slackUserId": "..."} or null
     Example:
       lightsprint update abc123 --status done --assignee "John"
       lightsprint update --task abc123 --status done
@@ -770,26 +774,52 @@ async function cmdStackGet(args, opts) {
 
 // ─── create ──────────────────────────────────────────────────────────────
 
+/**
+ * Fields that POST /api/workspaces/{workspaceId}/tasks saves when it creates a task.
+ * Anything else in a --json body is rejected instead of being dropped by the server.
+ */
+const CREATE_BODY_FIELDS = new Set([
+	'title', 'description', 'status', 'projectId', 'stackId', 'priority', 'assignedUserId',
+	'baseBranch', 'suggestion', 'prompt', 'attachedImages', 'attachedFiles', 'idempotencyKey'
+]);
+
+/** Fields the CLI applies after the task exists (the create route does not save them). */
+const CREATE_FOLLOW_UP_FIELDS = new Set(['complexity', 'dependencyTaskIds', 'dependsOn']);
+
+function workspaceTasksPath(workspaceId, taskRef) {
+	validateId(workspaceId, 'Workspace ID');
+	if (taskRef === undefined) return `/api/workspaces/${workspaceId}/tasks`;
+	validateId(taskRef, 'Task ID');
+	return `/api/workspaces/${workspaceId}/tasks/${taskRef}`;
+}
+
+function parseDependencyList(value, label) {
+	if (value === undefined || value === null) return [];
+	const raw = Array.isArray(value) ? value : String(value).split(',');
+	const ids = raw.map(s => (typeof s === 'string' ? s.trim() : s)).filter(Boolean);
+	for (const id of ids) {
+		if (typeof id !== 'string') throw new Error(`Invalid ${label}: every entry must be a task ID string.`);
+		validateId(id, 'Dependency task ID');
+	}
+	return ids;
+}
+
 async function cmdCreate(args, opts) {
 	if (args.length === 0) {
-		throw new Error('Usage: lightsprint create --title <text> [--description <text>] [--complexity low|medium|high] [--status backlog|todo|in_progress|in_review|done] [--project <projectId>] [--depends-on <id1,id2,...>] [--parent <taskId>] [--cc-pid <pid>]');
+		throw new Error('Usage: lightsprint create --title <text> [--description <text>] [--complexity low|medium|high|critical|xxl] [--status backlog|todo|in_progress|in_review|done] [--project <projectId>] [--stack <ref>] [--depends-on <id1,id2,...>] [--parent <taskId>]');
 	}
 
 	const workspaceId = await getWorkspaceId();
 
-	// Check for --json-body
 	let jsonBody = null;
-
-	// Parse args: supports both --title <text> and positional <title>
 	let title = null;
 	let description = null;
 	let complexity = null;
-	let status = 'backlog';
+	let status = null;
 	let dependsOn = null;
 	let parentId = null;
 	let projectId = null;
-	let stackFilter = null;
-	let ccPidArg;
+	let stackRef = null;
 
 	for (let i = 0; i < args.length; i++) {
 		if ((args[i] === '--json-body' || args[i] === '--json') && args[i + 1]) {
@@ -809,12 +839,11 @@ async function cmdCreate(args, opts) {
 		} else if (args[i] === '--project' && args[i + 1]) {
 			projectId = args[++i];
 		} else if (args[i] === '--stack' && args[i + 1]) {
-			stackFilter = args[++i];
+			stackRef = args[++i];
 		} else if (args[i] === '--cc-pid' && args[i + 1]) {
-			ccPidArg = parseInt(args[++i], 10);
-			validatePid(ccPidArg);
+			// Accepted for compatibility with existing skills. The create route has no session link.
+			validatePid(parseInt(args[++i], 10));
 		} else if (!title && !args[i].startsWith('-')) {
-			// Positional: first non-flag arg is the title
 			title = args[i];
 		} else {
 			throw new Error(`Unknown argument: ${args[i]}. Use: lightsprint create <title> [--description <text>] ...`);
@@ -822,129 +851,162 @@ async function cmdCreate(args, opts) {
 	}
 
 	let body;
+	let dependencyInputs = parseDependencyList(dependsOn, '--depends-on');
 
 	if (jsonBody) {
-		// Raw JSON mode — reject if combined with individual flags
-		if (title || description || complexity) {
-			throw new Error('Cannot combine --json/--json-body with --title, --description, --complexity. Use --json/--json-body alone.');
+		if (title || description || complexity || status) {
+			throw new Error('Cannot combine --json/--json-body with --title, --description, --complexity or --status. Use --json/--json-body alone.');
 		}
+		let parsed;
 		try {
-			body = JSON.parse(jsonBody);
+			parsed = JSON.parse(jsonBody);
 		} catch {
 			throw new Error('Invalid JSON in --json/--json-body.');
 		}
-		// Validate known fields (use 'in' to catch empty strings)
-		if ('title' in body) validateTitle(body.title);
-		if ('status' in body) validateStatus(body.status);
-		if ('complexity' in body) validateComplexity(body.complexity);
-		if ('description' in body) validateDescription(body.description);
-	} else {
-		if (!title) {
-			throw new Error('Error: --title is required.');
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			throw new Error('Invalid JSON in --json/--json-body: expected an object.');
 		}
-
+		if ('scope' in parsed) throw new Error('Invalid field "scope": pass "stackId" (or --stack) to choose a stack. Omit it for the default stack.');
+		if ('workspaceId' in parsed) throw new Error('Invalid field "workspaceId": the CLI uses the connected workspace. Run "lightsprint connect" to change it.');
+		const unknown = Object.keys(parsed).filter(k => !CREATE_BODY_FIELDS.has(k) && !CREATE_FOLLOW_UP_FIELDS.has(k));
+		if (unknown.length) {
+			throw new Error(`Invalid field(s) for create: ${unknown.join(', ')}. Allowed: ${[...CREATE_BODY_FIELDS, ...CREATE_FOLLOW_UP_FIELDS].join(', ')}.`);
+		}
+		const { complexity: jsonComplexity, dependencyTaskIds, dependsOn: jsonDependsOn, ...rest } = parsed;
+		body = rest;
+		if (!('title' in body)) throw new Error('Error: "title" is required.');
+		validateTitle(body.title);
+		if ('status' in body) validateStatus(body.status);
+		if ('description' in body) validateDescription(body.description);
+		if (jsonComplexity !== undefined && jsonComplexity !== null) complexity = jsonComplexity;
+		const jsonDeps = [
+			...parseDependencyList(dependencyTaskIds, 'dependencyTaskIds'),
+			...parseDependencyList(jsonDependsOn, 'dependsOn')
+		];
+		if (jsonDeps.length && dependencyInputs.length) {
+			throw new Error('Cannot combine --depends-on with "dependencyTaskIds"/"dependsOn" in --json. Use one.');
+		}
+		if (jsonDeps.length) dependencyInputs = jsonDeps;
+		if ('projectId' in body && projectId) throw new Error('Cannot combine --project with "projectId" in --json. Use one.');
+		if ('stackId' in body) {
+			if (stackRef) throw new Error('Cannot combine --stack with "stackId" in --json. Use one.');
+			if (typeof body.stackId !== 'string' || !body.stackId) throw new Error('Invalid "stackId": expected a stack ID, task prefix, or name.');
+			stackRef = body.stackId;
+			delete body.stackId;
+		}
+	} else {
+		if (!title) throw new Error('Error: --title is required.');
 		validateTitle(title);
-		validateStatus(status);
-		if (description) validateDescription(description);
-		if (complexity) validateComplexity(complexity);
-
-		body = { title, status: status };
-		if (description) body.description = description;
-		if (complexity) body.complexity = complexity;
+		body = { title, status: status || 'backlog' };
+		validateStatus(body.status);
+		if (description) {
+			validateDescription(description);
+			body.description = description;
+		}
 	}
 
+	if (complexity !== null) validateComplexity(complexity);
 	if (projectId) {
 		validateId(projectId, 'Project ID');
 		body.projectId = projectId;
 	}
+	if (body.projectId !== undefined) validateId(body.projectId, 'Project ID');
+	if (parentId) validateId(parentId, 'Parent task ID');
 
-	body.scope = 'default';
-	body.workspaceId = workspaceId;
+	// Explicit stack → send its ID. No stack → omit stackId and the server uses the workspace default stack.
+	if (stackRef) body.stackId = await resolveStackId(workspaceId, stackRef);
 
-	if (stackFilter) {
-		body.stackId = await resolveStackId(workspaceId, stackFilter);
-	}
+	// Resolve display IDs (e.g. LIG-024) to raw task IDs before anything is written.
+	const dependencyIds = await Promise.all(dependencyInputs.map(id => resolveTaskId(id)));
+	const resolvedParentId = parentId ? await resolveTaskId(parentId) : null;
 
-	// Resolve dependency IDs (supports display IDs like LIG-024)
-	let dependencyTaskIds = null;
-	if (dependsOn) {
-		const rawIds = dependsOn.split(',').map(s => s.trim()).filter(Boolean);
-		for (const id of rawIds) validateId(id, 'Dependency task ID');
-		dependencyTaskIds = await Promise.all(rawIds.map(id => resolveTaskId(id)));
-	}
-	if (dependencyTaskIds) body.dependencyTaskIds = dependencyTaskIds;
+	const createPath = workspaceTasksPath(workspaceId);
 
-	// Resolve parent task ID (supports display IDs like LS-1100)
-	let resolvedParentId = null;
-	if (parentId) {
-		validateId(parentId, 'Parent task ID');
-		resolvedParentId = await resolveTaskId(parentId);
-	}
-
-	// Best-effort: discover the active CC session's Lightsprint session ID
-	let lsSessionId;
-	try {
-		const ccPid = ccPidArg || getClaudeCodePid();
-		const daemonState = findRunningDaemonForCcPid(ccPid);
-		if (daemonState?.lsSessionId) {
-			lsSessionId = daemonState.lsSessionId;
-		}
-	} catch {
-		// Session discovery failed — continue without linking
-	}
-	if (lsSessionId) body.lsSessionId = lsSessionId;
-
-	// Dry-run: validate only, don't call API
 	if (opts.dryRun) {
-		return outputDryRun('create', body, 'POST /api/tasks', opts);
+		const steps = [{ method: 'POST', path: createPath, body }];
+		if (complexity !== null) steps.push({ method: 'PATCH', path: `${createPath}/{newTaskId}`, body: { complexity } });
+		for (const depId of dependencyIds) steps.push({ method: 'POST', path: `${createPath}/{newTaskId}/dependencies`, body: { dependsOnTaskId: depId } });
+		if (resolvedParentId) steps.push({ method: 'POST', path: `${createPath}/${resolvedParentId}/dependencies`, body: { dependsOnTaskId: '{newTaskId}' } });
+		return outputDryRun('create', { ...body, ...(complexity !== null ? { complexity } : {}), ...(dependencyIds.length ? { dependencyTaskIds: dependencyIds } : {}), ...(resolvedParentId ? { parentId: resolvedParentId } : {}), steps }, `POST ${createPath}`, opts);
 	}
 
-	validateId(workspaceId, 'Workspace ID');
-	const data = await apiRequest('/api/tasks', {
-		method: 'POST',
-		body: JSON.stringify(body)
-	});
+	const data = await apiRequest(createPath, { method: 'POST', body: JSON.stringify(body) });
+	const createdTask = data?.task;
+	if (!createdTask?.id) throw new Error('Create returned no task ID. Check the board before retrying.');
+	const newTaskId = createdTask.id;
+	const taskPath = workspaceTasksPath(workspaceId, newTaskId);
 
-	const task = data.task;
+	const failures = [];
+	if (data.projectDropped) {
+		failures.push({ operation: 'project', input: body.projectId, message: 'The project is not in this workspace, so the task has no project.' });
+	}
 
-	// Link as subtask: parent depends-on this new task
-	let parentLinked = false;
-	if (resolvedParentId && task.id) {
+	if (complexity !== null) {
 		try {
-			validateId(resolvedParentId, 'Parent task ID');
-			validateId(task.id, 'New task ID');
-			await apiRequest(`/api/tasks/${resolvedParentId}/dependencies`, {
-				method: 'POST',
-				body: JSON.stringify({ dependsOnTaskId: task.id })
-			});
+			await apiRequest(taskPath, { method: 'PATCH', body: JSON.stringify({ complexity }) });
+		} catch (err) {
+			failures.push({ operation: 'complexity', input: complexity, message: err.message });
+		}
+	}
+
+	const dependenciesLinked = [];
+	for (let i = 0; i < dependencyIds.length; i++) {
+		try {
+			await apiRequest(`${taskPath}/dependencies`, { method: 'POST', body: JSON.stringify({ dependsOnTaskId: dependencyIds[i] }) });
+			dependenciesLinked.push(dependencyIds[i]);
+		} catch (err) {
+			failures.push({ operation: 'dependency', input: dependencyInputs[i], dependsOnTaskId: dependencyIds[i], message: err.message });
+		}
+	}
+
+	let parentLinked = false;
+	if (resolvedParentId) {
+		try {
+			await apiRequest(`${workspaceTasksPath(workspaceId, resolvedParentId)}/dependencies`, { method: 'POST', body: JSON.stringify({ dependsOnTaskId: newTaskId }) });
 			parentLinked = true;
 		} catch (err) {
-			// Include error in output but don't fail the whole command
-			console.error(`Warning: task created but failed to link to parent ${parentId}: ${err.message}`);
+			failures.push({ operation: 'parent', input: parentId, parentTaskId: resolvedParentId, message: err.message });
 		}
+	}
+
+	// Report what the server saved, not what was requested.
+	let task = createdTask;
+	try {
+		const saved = await apiRequest(taskPath);
+		if (saved?.task) task = saved.task;
+	} catch (err) {
+		failures.push({ operation: 'read', input: newTaskId, message: err.message });
 	}
 
 	const result = {
 		task: buildTaskData(task),
-		dependenciesAdded: dependencyTaskIds ? dependencyTaskIds.length : 0,
-		...(resolvedParentId ? { parent: { id: resolvedParentId, linked: parentLinked } } : {})
+		created: true,
+		dependenciesAdded: dependenciesLinked.length,
+		dependencies: dependenciesLinked,
+		...(resolvedParentId ? { parent: { id: resolvedParentId, linked: parentLinked } } : {}),
+		failures
 	};
+
+	if (failures.length > 0) {
+		result.partial = true;
+		result.error = 'partial_failure';
+		result.message = `Task ${newTaskId} was created, but ${failures.length} follow-up step(s) failed. Do not create it again: fix it with "lightsprint update ${newTaskId}".`;
+		process.exitCode = 1;
+	}
 
 	outputResult(result, opts, () => {
 		console.log(`Created task: ${task.title}`);
-		console.log(`ID: ${task.id}`);
-		console.log(`Status: ${(task.status || 'unknown')}`);
-		if (task.complexity && task.complexity !== 'unknown') {
-			console.log(`Complexity: ${task.complexity}`);
-		}
-		if (task.description) {
-			console.log(`\nDescription:\n${task.description}`);
-		}
-		if (dependencyTaskIds && dependencyTaskIds.length > 0) {
-			console.log(`\nDependencies added: ${dependencyTaskIds.length}`);
-		}
-		if (parentLinked) {
-			console.log(`\nLinked as subtask of: ${parentId}`);
+		console.log(`ID: ${task.id}${task.ref ? ` (${task.ref})` : ''}`);
+		console.log(`Status: ${task.status || 'unknown'}`);
+		if (task.stackId) console.log(`Stack: ${task.stackId}`);
+		if (task.complexity && task.complexity !== 'unknown') console.log(`Complexity: ${task.complexity}`);
+		if (task.description) console.log(`\nDescription:\n${task.description}`);
+		for (const id of dependenciesLinked) console.log(`Added dependency: ${task.id} depends on ${id}`);
+		if (parentLinked) console.log(`\nLinked as subtask of: ${parentId}`);
+		if (failures.length > 0) {
+			console.error(`\nPartial failure: the task exists, but ${failures.length} step(s) failed:`);
+			for (const f of failures) console.error(`  - ${f.operation} ${f.input ?? ''}: ${f.message}`);
+			console.error(`Do not create the task again. Fix it with: lightsprint update ${task.id} ...`);
 		}
 		console.log(`\nTo link this task in Claude Code, create a task with:`);
 		console.log(`  metadata: { lightsprint_task_id: "${task.id}" }`);
@@ -953,13 +1015,63 @@ async function cmdCreate(args, opts) {
 
 // ─── update ──────────────────────────────────────────────────────────────
 
+const ASSIGNEE_OBJECT_KEYS = ['userId', 'email', 'slackUserId'];
+
+/** Validate a structured assignee ({ userId | email | slackUserId } or null). */
+function validateAssigneeObject(value) {
+	if (value === null) return null;
+	if (!value || typeof value !== 'object' || Array.isArray(value)) {
+		throw new Error('Invalid assignee: expected { "userId" | "email" | "slackUserId": "..." }, a member name, or null to unassign.');
+	}
+	const unknown = Object.keys(value).filter(k => !ASSIGNEE_OBJECT_KEYS.includes(k));
+	const keys = ASSIGNEE_OBJECT_KEYS.filter(k => value[k] !== undefined);
+	if (unknown.length || keys.length !== 1 || typeof value[keys[0]] !== 'string' || !value[keys[0]]) {
+		throw new Error('Invalid assignee: name exactly one of "userId", "email" or "slackUserId".');
+	}
+	validateAssignee(value[keys[0]]);
+	return { [keys[0]]: value[keys[0]] };
+}
+
+async function listWorkspaceMembers(workspaceId) {
+	validateId(workspaceId, 'Workspace ID');
+	const members = [];
+	for (let offset = 0; offset < 10_000; offset += 100) {
+		const page = await apiRequest(`/api/workspaces/${workspaceId}/members?limit=100&offset=${offset}`);
+		members.push(...(page?.data || []));
+		if (!page?.hasMore) break;
+	}
+	return members;
+}
+
+/**
+ * Resolve --assignee <name|email|userId> to exactly one workspace member.
+ * Throws when no member or more than one member matches.
+ */
+async function resolveAssigneeName(workspaceId, input) {
+	validateAssignee(input);
+	const members = await listWorkspaceMembers(workspaceId);
+	const needle = input.trim().toLowerCase();
+	const byId = members.filter(m => m.userId === input.trim());
+	const byEmail = members.filter(m => (m.user?.email || '').toLowerCase() === needle);
+	const byName = members.filter(m => (m.user?.name || '').trim().toLowerCase() === needle);
+	const matches = byId.length ? byId : byEmail.length ? byEmail : byName;
+	if (matches.length === 0) {
+		throw new Error(`Invalid assignee: no workspace member matches "${input}". Use an exact name, email, or user ID.`);
+	}
+	if (matches.length > 1) {
+		const list = matches.map(m => `${m.user?.name || '?'} <${m.user?.email || m.userId}>`).join(', ');
+		throw new Error(`Invalid assignee: "${input}" matches ${matches.length} members (${list}). Use the email or user ID.`);
+	}
+	return { userId: matches[0].userId };
+}
+
 async function cmdUpdate(args, opts) {
-	// Parse flags — supports both --task <id> and positional <taskId>
 	let taskIdInput = null;
 	let patch = {};
 	const addDeps = [];
 	const removeDeps = [];
 	let jsonBody = null;
+	let assigneeInput;
 	for (let i = 0; i < args.length; i++) {
 		if (args[i] === '--task' && args[i + 1]) {
 			taskIdInput = args[++i];
@@ -976,7 +1088,11 @@ async function cmdUpdate(args, opts) {
 		} else if (args[i] === '--requires-schema-change' && args[i + 1]) {
 			patch.requiresSchemaChange = validateBoolean(args[++i], 'requires-schema-change');
 		} else if (args[i] === '--assignee' && args[i + 1]) {
-			patch.assignee = args[++i];
+			if (assigneeInput !== undefined) throw new Error('Cannot combine --assignee with --unassign, or repeat --assignee.');
+			assigneeInput = args[++i];
+		} else if (args[i] === '--unassign') {
+			if (assigneeInput !== undefined) throw new Error('Cannot combine --assignee with --unassign, or repeat --assignee.');
+			assigneeInput = null;
 		} else if (args[i] === '--position' && args[i + 1]) {
 			patch.position = Number(args[++i]);
 		} else if (args[i] === '--project' && args[i + 1]) {
@@ -993,27 +1109,36 @@ async function cmdUpdate(args, opts) {
 	}
 
 	if (!taskIdInput) {
-		throw new Error('Usage: lightsprint update <taskId> [--title <text>] [--description <text>] [--status backlog|todo|in_progress|in_review|done] [--complexity low|medium|high] [--requires-schema-change true|false] [--assignee <name>] [--position <num>] [--add-dep <taskId>] [--remove-dep <taskId>]');
+		throw new Error('Usage: lightsprint update <taskId> [--title <text>] [--description <text>] [--status backlog|todo|in_progress|in_review|done] [--complexity low|medium|high|critical|xxl] [--requires-schema-change true|false] [--assignee <name|email|userId>] [--unassign] [--position <num>] [--add-dep <taskId>] [--remove-dep <taskId>]');
 	}
 
 	if (jsonBody) {
-		if (Object.keys(patch).length > 0) {
-			throw new Error('Cannot combine --json/--json-body with --title, --description, --status, --complexity, --assignee, or --position. Use --json/--json-body alone.');
+		if (Object.keys(patch).length > 0 || assigneeInput !== undefined) {
+			throw new Error('Cannot combine --json/--json-body with --title, --description, --status, --complexity, --assignee, --unassign or --position. Use --json/--json-body alone.');
 		}
 		try {
 			patch = JSON.parse(jsonBody);
 		} catch {
 			throw new Error('Invalid JSON in --json/--json-body.');
 		}
+		if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Invalid JSON in --json/--json-body: expected an object.');
+		if ('workspaceId' in patch) throw new Error('Invalid field "workspaceId": the CLI uses the connected workspace.');
+		if ('assignedUserId' in patch) throw new Error('Invalid field "assignedUserId": use "assignee": { "userId": "..." } or null.');
 		if ('title' in patch) validateTitle(patch.title);
 		if ('description' in patch) validateDescription(patch.description);
 		if ('status' in patch) validateStatus(patch.status);
-		if ('complexity' in patch) validateComplexity(patch.complexity);
+		if ('complexity' in patch && patch.complexity !== null) validateComplexity(patch.complexity);
 		if ('position' in patch) validatePosition(patch.position);
 		if ('requiresSchemaChange' in patch) patch.requiresSchemaChange = validateBoolean(patch.requiresSchemaChange, 'requires-schema-change');
+		if ('assignee' in patch) {
+			const { assignee, ...rest } = patch;
+			patch = rest;
+			if (typeof assignee === 'string') assigneeInput = assignee;
+			else patch.assignee = validateAssigneeObject(assignee);
+		}
 	}
 
-	const hasPatch = Object.keys(patch).length > 0;
+	const hasPatch = Object.keys(patch).length > 0 || assigneeInput !== undefined;
 	const hasDeps = addDeps.length > 0 || removeDeps.length > 0;
 
 	if (!hasPatch && !hasDeps) {
@@ -1035,52 +1160,39 @@ async function cmdUpdate(args, opts) {
 	for (const id of addDeps) validateId(id, 'Dependency task ID');
 	for (const id of removeDeps) validateId(id, 'Dependency task ID');
 
-	// Dry-run: validate only
+	const workspaceId = await getWorkspaceId();
+
+	// --assignee <name> → one workspace member → { userId }. null → unassign.
+	if (assigneeInput === null) patch.assignee = null;
+	else if (typeof assigneeInput === 'string') patch.assignee = await resolveAssigneeName(workspaceId, assigneeInput);
+
 	if (opts.dryRun) {
-		return outputDryRun('update', { taskId: taskIdInput, patch, addDeps, removeDeps }, `PATCH /api/tasks/${taskIdInput}`, opts);
+		return outputDryRun('update', { taskId: taskIdInput, patch, addDeps, removeDeps }, `PATCH ${workspaceTasksPath(workspaceId, taskIdInput)}`, opts);
 	}
 
-	const taskId = await resolveTaskId(taskIdInput);
+	// Bare task numbers ("24") need the resolver. Raw IDs and display IDs pass through.
+	const taskPath = workspaceTasksPath(workspaceId, await resolveTaskId(taskIdInput));
 
-	// Apply field updates
 	if (hasPatch) {
-		await apiRequest(`/api/tasks/${taskId}`, {
-			method: 'PATCH',
-			body: JSON.stringify(patch)
-		});
+		await apiRequest(taskPath, { method: 'PATCH', body: JSON.stringify(patch) });
 	}
 
-	// Apply dependency changes
 	const depsAdded = [];
 	const depsRemoved = [];
 	const errors = [];
-	for (const depInput of addDeps) {
-		const depId = await resolveTaskId(depInput);
-		try {
-			await apiRequest(`/api/tasks/${taskId}/dependencies`, {
-				method: 'POST',
-				body: JSON.stringify({ dependsOnTaskId: depId })
-			});
-			depsAdded.push(depId);
-		} catch (err) {
-			errors.push({ action: 'add_dep', input: depInput, message: err.message });
-		}
-	}
-	for (const depInput of removeDeps) {
-		const depId = await resolveTaskId(depInput);
-		try {
-			await apiRequest(`/api/tasks/${taskId}/dependencies`, {
-				method: 'DELETE',
-				body: JSON.stringify({ dependsOnTaskId: depId })
-			});
-			depsRemoved.push(depId);
-		} catch (err) {
-			errors.push({ action: 'remove_dep', input: depInput, message: err.message });
+	for (const [action, inputs, method, done] of [['add_dep', addDeps, 'POST', depsAdded], ['remove_dep', removeDeps, 'DELETE', depsRemoved]]) {
+		for (const depInput of inputs) {
+			try {
+				const depId = await resolveTaskId(depInput);
+				await apiRequest(`${taskPath}/dependencies`, { method, body: JSON.stringify({ dependsOnTaskId: depId }) });
+				done.push(depId);
+			} catch (err) {
+				errors.push({ action, input: depInput, message: err.message });
+			}
 		}
 	}
 
-	// Fetch updated task to confirm
-	const data = await apiRequest(`/api/tasks/${taskId}`);
+	const data = await apiRequest(taskPath);
 	const task = data.task;
 
 	const result = {
@@ -1089,12 +1201,17 @@ async function cmdUpdate(args, opts) {
 		dependenciesRemoved: depsRemoved,
 		errors
 	};
+	if (errors.length > 0) {
+		result.partial = true;
+		process.exitCode = 1;
+	}
 
 	outputResult(result, opts, () => {
 		console.log(`Updated task: ${task.title}`);
 		console.log(`ID: ${task.id}`);
 		console.log(`Status: ${(task.status || 'unknown')}`);
-		if (task.assignee) console.log(`Assignee: ${task.assignee}`);
+		const assignee = task.assignedUser?.name || task.assignedUser?.email || (typeof task.assignee === 'string' ? task.assignee : null);
+		if (assignee) console.log(`Assignee: ${assignee}`);
 		if (task.complexity && task.complexity !== 'unknown') {
 			console.log(`Complexity: ${task.complexity}`);
 		}
@@ -1102,8 +1219,8 @@ async function cmdUpdate(args, opts) {
 			const desc = task.description.slice(0, 200).replace(/\n/g, ' ');
 			console.log(`Description: ${desc}${task.description.length > 200 ? '...' : ''}`);
 		}
-		for (const id of depsAdded) console.log(`Added dependency: ${taskId} depends on ${id}`);
-		for (const id of depsRemoved) console.log(`Removed dependency: ${taskId} no longer depends on ${id}`);
+		for (const id of depsAdded) console.log(`Added dependency: ${task.id} depends on ${id}`);
+		for (const id of depsRemoved) console.log(`Removed dependency: ${task.id} no longer depends on ${id}`);
 		for (const e of errors) console.error(`Failed to ${e.action} ${e.input}: ${e.message}`);
 	});
 }

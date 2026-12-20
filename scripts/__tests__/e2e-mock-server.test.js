@@ -171,8 +171,14 @@ function createMockServer() {
 				});
 			}
 
-			// Create default-stack task
-			if (path === '/api/tasks' && method === 'POST') {
+			// Create a task (workspace-scoped). Mirrors the real route: scope and
+			// workspaceId are rejected, and only the create schema's fields are saved.
+			// Complexity and dependency IDs are NOT saved here; the CLI must PATCH them
+			// and call the dependency route after creation.
+			if (path === '/api/workspaces/mock-workspace-id/tasks' && method === 'POST') {
+				if (body && 'scope' in body) return Response.json({ error: 'Pass stackId to choose a stack; scope is not accepted' }, { status: 400 });
+				if (body && 'workspaceId' in body) return Response.json({ error: 'workspaceId comes from the path; do not pass it in the body' }, { status: 400 });
+				if (body?.stackId !== undefined && body.stackId !== 'stk_1') return Response.json({ error: 'Stack not found' }, { status: 404 });
 				const newId = 'task-' + randomBytes(4).toString('hex');
 				const newTask = {
 					id: newId,
@@ -180,10 +186,10 @@ function createMockServer() {
 					taskNumber: tasks.size + 1,
 					title: body?.title || 'Untitled',
 					status: body?.status || 'backlog',
-					complexity: body?.complexity || 'medium',
+					complexity: null,
 					repoId: null,
-					stackId: 'mock-default-stack-id',
-					workspaceId: body?.workspaceId || 'mock-workspace-id',
+					stackId: body?.stackId || 'mock-default-stack-id',
+					workspaceId: 'mock-workspace-id',
 					assignee: null,
 					description: body?.description || '',
 					creator: { name: 'test-user' },
@@ -191,6 +197,47 @@ function createMockServer() {
 				};
 				tasks.set(newId, newTask);
 				return Response.json({ task: newTask, taskPrefix: 'MOCK' }, { status: 201 });
+			}
+
+			// Workspace task routes: GET/PATCH a task and its dependency route.
+			const wsTaskMatch = path.match(/^\/api\/workspaces\/mock-workspace-id\/tasks\/([^/]+)(\/dependencies)?$/);
+			if (wsTaskMatch && wsTaskMatch[1] !== 'resolve') {
+				const task = tasks.get(wsTaskMatch[1]) || [...tasks.values()].find(t => t.displayId === wsTaskMatch[1]);
+				if (!task) return Response.json({ error: 'Task not found' }, { status: 404 });
+				if (wsTaskMatch[2]) {
+					if (!body?.dependsOnTaskId || !tasks.has(body.dependsOnTaskId)) return Response.json({ error: 'Task not found' }, { status: 404 });
+					if (method === 'POST') {
+						task.dependencies.push(body.dependsOnTaskId);
+						return Response.json({ ok: true }, { status: 201 });
+					}
+					if (method === 'DELETE') {
+						task.dependencies = task.dependencies.filter(id => id !== body.dependsOnTaskId);
+						return new Response(null, { status: 204 });
+					}
+				}
+				if (method === 'GET') return Response.json({ task });
+				if (method === 'PATCH') {
+					if (body?.assignee !== undefined) {
+						if (body.assignee !== null && (typeof body.assignee !== 'object' || !body.assignee.userId)) {
+							return Response.json({ error: 'assignee must be { userId | email | slackUserId } or null' }, { status: 400 });
+						}
+						task.assignee = body.assignee === null ? null : body.assignee.userId;
+					}
+					if (body?.title) task.title = body.title;
+					if (body?.status) task.status = body.status;
+					if (body?.complexity) task.complexity = body.complexity;
+					if (body?.description) task.description = body.description;
+					return Response.json({ task });
+				}
+			}
+
+			// Workspace members (for --assignee <name>)
+			if (path === '/api/workspaces/mock-workspace-id/members' && method === 'GET') {
+				return Response.json({
+					data: [{ userId: 'user-1', role: 'owner', user: { id: 'user-1', name: 'test-user', email: 'test@example.com' } }],
+					totalCount: 1,
+					hasMore: false,
+				});
 			}
 
 			// Get task
@@ -208,7 +255,6 @@ function createMockServer() {
 				if (body?.title) task.title = body.title;
 				if (body?.status) task.status = body.status;
 				if (body?.complexity) task.complexity = body.complexity;
-				if (body?.assignee) task.assignee = body.assignee;
 				if (body?.description) task.description = body.description;
 				return Response.json({ task });
 			}
@@ -405,15 +451,44 @@ describe('E2E: Mock Server', () => {
 			expect(result.json.task.title).toBe('New E2E Task');
 		});
 
-		test('create sends correct payload to API', async () => {
-			await runCliJson(['create', '--title', 'Payload Test', '--status', 'todo', '--complexity', 'high']);
-			const createReq = mockServer.requests.find(r => r.path === '/api/tasks' && r.method === 'POST');
+		test('create sends only create-schema fields, then applies the size', async () => {
+			const result = await runCliJson(['create', '--title', 'Payload Test', '--status', 'todo', '--complexity', 'high']);
+			expect(result.exitCode).toBe(0);
+			const createReq = mockServer.requests.find(r => r.path === '/api/workspaces/mock-workspace-id/tasks' && r.method === 'POST');
 			expect(createReq).toBeDefined();
-			expect(createReq.body.scope).toBe('default');
-			expect(createReq.body.workspaceId).toBe('mock-workspace-id');
-			expect(createReq.body.title).toBe('Payload Test');
-			expect(createReq.body.status).toBe('todo');
-			expect(createReq.body.complexity).toBe('high');
+			expect(createReq.body).toEqual({ title: 'Payload Test', status: 'todo' });
+			const id = result.json.task.id;
+			const patchReq = mockServer.requests.find(r => r.method === 'PATCH' && r.path === `/api/workspaces/mock-workspace-id/tasks/${id}`);
+			expect(patchReq.body).toEqual({ complexity: 'high' });
+			// Saved state, read back from the server.
+			expect(result.json.task.complexity).toBe('high');
+			expect(mockServer.tasks.get(id).complexity).toBe('high');
+			expect(mockServer.requests.some(r => r.path === '/api/tasks' && r.method === 'POST')).toBe(false);
+		});
+
+		test('create --stack sends stackId and no scope', async () => {
+			const result = await runCliJson(['create', '--title', 'Stack Test', '--stack', 'ENG']);
+			expect(result.exitCode).toBe(0);
+			const createReq = mockServer.requests.find(r => r.path === '/api/workspaces/mock-workspace-id/tasks' && r.method === 'POST');
+			expect(createReq.body).toEqual({ title: 'Stack Test', status: 'backlog', stackId: 'stk_1' });
+			expect(mockServer.tasks.get(result.json.task.id).stackId).toBe('stk_1');
+		});
+
+		test('create links dependencies through the dependency route', async () => {
+			const result = await runCliJson(['create', '--title', 'Dep Test', '--depends-on', 'MOCK-1,task-2']);
+			expect(result.exitCode).toBe(0);
+			expect(result.json.dependenciesAdded).toBe(2);
+			expect(mockServer.tasks.get(result.json.task.id).dependencies).toEqual(['task-1', 'task-2']);
+		});
+
+		test('create exits 1 and names the created task when a dependency fails', async () => {
+			const result = await runCliJson(['create', '--title', 'Partial Test', '--depends-on', 'task-1,missing-task']);
+			expect(result.exitCode).toBe(1);
+			expect(result.json.created).toBe(true);
+			expect(result.json.partial).toBe(true);
+			expect(result.json.dependencies).toEqual(['task-1']);
+			expect(result.json.failures).toMatchObject([{ operation: 'dependency', input: 'missing-task' }]);
+			expect(mockServer.tasks.get(result.json.task.id).dependencies).toEqual(['task-1']);
 		});
 
 		test('create --dry-run does not hit API', async () => {

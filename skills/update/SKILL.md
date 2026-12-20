@@ -21,18 +21,19 @@ Both positional and flag syntax work: `lightsprint update LIG-024 --status done`
 | `--title <text>` | No | New task title. Max 500 chars. |
 | `--description <text>` | No | New task description. Supports multiline. Max 50000 chars. |
 | `--status <status>` | No | New status: `backlog`, `todo`, `in_progress`, `in_review`, or `done`. |
-| `--complexity <level>` | No | Complexity: `low`, `medium`, or `high`. |
+| `--complexity <level>` | No | Task Size: `low` (S), `medium` (M), `high` (L), `critical` (XL), or `xxl` (XXL). |
 | `--requires-schema-change <bool>` | No | `true` or `false` — whether the task involves a database schema change. Drives the schema-change badge/icon on the task card. |
-| `--assignee <name>` | No | Assign to a team member by name. |
+| `--assignee <name>` | No | Assign to one workspace member by exact name, email, or user ID. The command fails when no member or more than one member matches. |
+| `--unassign` | No | Remove the assignee. |
 | `--project <projectId>` | No | Move task to a project by ID. Use `lightsprint projects` to find project IDs. |
 | `--position <num>` | No | New position within section (0-based). Position 0 = top of section. |
 | `--add-dep <taskId>` | No | Add a dependency (this task depends on the given task). Repeatable for multiple deps. Supports display IDs, bare task numbers, or raw IDs. |
 | `--remove-dep <taskId>` | No | Remove a dependency. Repeatable for multiple deps. Supports display IDs, bare task numbers, or raw IDs. |
-| `--json-body <json>` | No | Raw JSON request body (replaces individual field flags). Cannot combine with --title/--description/etc. |
+| `--json-body <json>` | No | Raw JSON request body (replaces individual field flags). `"assignee"` takes `{ "userId" \| "email" \| "slackUserId": "..." }`, a member name, or `null` to unassign. Cannot combine with --title/--description/etc. |
 | `--dry-run` | No | Validate inputs without calling the API. |
 | `--output json` | No | Return structured JSON instead of human-readable text. |
 
-At least one flag is required. Only the provided fields will be updated. Field updates and dependency changes are applied independently — a dependency failure won't prevent field updates.
+At least one flag is required. Only the provided fields will be updated. Field updates and dependency changes are applied independently — a dependency failure won't prevent field updates. If any dependency change fails, the command exits `1` and lists it in `errors`.
 
 ## Invariants
 
