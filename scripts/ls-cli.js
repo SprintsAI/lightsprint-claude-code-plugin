@@ -2389,9 +2389,9 @@ async function cmdSessionList(args, opts) {
 
 	for (let i = 0; i < args.length; i++) {
 		if (args[i] === '--limit' && args[i + 1]) {
-			limit = parseInt(args[++i], 10);
+			limit = validatePositiveInt(args[++i], 'limit');
 		} else if (args[i] === '--offset' && args[i + 1]) {
-			offset = parseInt(args[++i], 10);
+			offset = validatePositiveInt(args[++i], 'offset');
 		} else if (!args[i].startsWith('-')) {
 			// ignore stray positionals
 		} else {
@@ -2481,6 +2481,7 @@ async function cmdSessionGet(args, opts) {
 	}
 
 	if (!sessionIdInput) throw new Error('Usage: lightsprint session get <sessionId>');
+	validateId(sessionIdInput, 'Session ID');
 
 	const workspaceId = await getWorkspaceId();
 	let data;
@@ -2520,6 +2521,7 @@ async function cmdSessionSend(args, opts) {
 
 	if (!sessionIdInput) throw new Error('Usage: lightsprint session send <sessionId> <content>');
 	if (!content) throw new Error('Usage: lightsprint session send <sessionId> <content>. Message content is required.');
+	validateId(sessionIdInput, 'Session ID');
 
 	const workspaceId = await getWorkspaceId();
 	let data;
@@ -2553,9 +2555,9 @@ async function cmdSessionEvents(args, opts) {
 		if (args[i] === '--session' && args[i + 1]) {
 			sessionIdInput = args[++i];
 		} else if (args[i] === '--last' && args[i + 1]) {
-			last = parseInt(args[++i], 10);
+			last = validatePositiveInt(args[++i], 'last');
 		} else if (args[i] === '--timeout-ms' && args[i + 1]) {
-			timeoutMs = parseInt(args[++i], 10);
+			timeoutMs = validatePositiveInt(args[++i], 'timeout-ms');
 		} else if (args[i] === '--follow') {
 			follow = true;
 		} else if (!sessionIdInput && !args[i].startsWith('-')) {
@@ -2566,6 +2568,7 @@ async function cmdSessionEvents(args, opts) {
 	}
 
 	if (!sessionIdInput) throw new Error('Usage: lightsprint session events <sessionId> [--last N] [--follow] [--timeout-ms N]');
+	validateId(sessionIdInput, 'Session ID');
 
 	if (follow) return cmdSessionEventsFollow(sessionIdInput, { last, timeoutMs }, opts);
 	return cmdSessionEventsHistory(sessionIdInput, { last }, opts);
@@ -2671,6 +2674,7 @@ async function cmdSessionCancel(args, opts) {
 	}
 
 	if (!sessionIdInput) throw new Error('Usage: lightsprint session cancel <sessionId>');
+	validateId(sessionIdInput, 'Session ID');
 
 	let data;
 	try {
@@ -2704,6 +2708,7 @@ async function cmdSessionDelete(args, opts) {
 	}
 
 	if (!sessionIdInput) throw new Error('Usage: lightsprint session delete <sessionId>');
+	validateId(sessionIdInput, 'Session ID');
 
 	const workspaceId = await getWorkspaceId();
 	let data;
