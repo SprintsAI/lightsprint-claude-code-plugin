@@ -1,0 +1,718 @@
+{
+	"$comment": "CLI-to-server request contract for task create/update. The same file lives in SprintsAI/lightsprint-claude-code-plugin (scripts/__tests__/contracts/cli-task-contract.json) and SprintsAI/lightsprint (app/src/routes/api/workspaces/[workspaceId]/tasks/cli-task-contract.json). The plugin test proves the CLI sends exactly these requests. The lightsprint test replays them through the real handlers. Both assert the same saved state. Change both copies together.",
+	"workspaceId": "ws_contract",
+	"newTaskIds": [
+		"new-task-1"
+	],
+	"seed": {
+		"stacks": [
+			{
+				"id": "stk_default",
+				"name": "Default",
+				"taskPrefix": "DEF",
+				"isDefault": true
+			},
+			{
+				"id": "stk_eng",
+				"name": "Eng",
+				"taskPrefix": "ENG",
+				"isDefault": false
+			}
+		],
+		"projects": [
+			"prj_1"
+		],
+		"members": [
+			{
+				"userId": "usr_ada",
+				"name": "Ada Lovelace",
+				"email": "ada@example.com"
+			},
+			{
+				"userId": "usr_alan_t",
+				"name": "Alan",
+				"email": "alan.t@example.com"
+			},
+			{
+				"userId": "usr_alan_k",
+				"name": "Alan",
+				"email": "alan.k@example.com"
+			}
+		],
+		"tasks": [
+			{
+				"id": "tsk_dep_a",
+				"stackId": "stk_eng",
+				"taskNumber": 1,
+				"title": "Dep A",
+				"status": "todo",
+				"complexity": null,
+				"assignedUserId": null,
+				"projectId": null
+			},
+			{
+				"id": "tsk_dep_b",
+				"stackId": "stk_default",
+				"taskNumber": 1,
+				"title": "Dep B",
+				"status": "todo",
+				"complexity": null,
+				"assignedUserId": null,
+				"projectId": null
+			},
+			{
+				"id": "tsk_parent",
+				"stackId": "stk_eng",
+				"taskNumber": 2,
+				"title": "Parent",
+				"status": "backlog",
+				"complexity": null,
+				"assignedUserId": "usr_ada",
+				"projectId": null
+			}
+		],
+		"dependencies": []
+	},
+	"scenarios": [
+		{
+			"name": "create in the default stack with size S, status and project",
+			"argv": [
+				"create",
+				"Default stack task",
+				"--status",
+				"todo",
+				"--complexity",
+				"low",
+				"--project",
+				"prj_1"
+			],
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks",
+					"status": 201,
+					"body": {
+						"title": "Default stack task",
+						"status": "todo",
+						"projectId": "prj_1"
+					}
+				},
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200,
+					"body": {
+						"complexity": "low"
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"created": true,
+				"dependenciesAdded": 0,
+				"failures": [],
+				"task": {
+					"id": "new-task-1",
+					"stackId": "stk_default",
+					"status": "todo",
+					"complexity": "low"
+				}
+			},
+			"state": {
+				"new-task-1": {
+					"stackId": "stk_default",
+					"status": "todo",
+					"projectId": "prj_1",
+					"complexity": "low",
+					"dependsOn": []
+				}
+			}
+		},
+		{
+			"name": "create in an explicit stack with size M, display-ID dependencies and a parent",
+			"argv": [
+				"create",
+				"--title",
+				"Eng stack task",
+				"--stack",
+				"ENG",
+				"--complexity",
+				"medium",
+				"--depends-on",
+				"ENG-1,DEF-1",
+				"--parent",
+				"ENG-2"
+			],
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks",
+					"status": 201,
+					"body": {
+						"title": "Eng stack task",
+						"status": "backlog",
+						"stackId": "stk_eng"
+					}
+				},
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200,
+					"body": {
+						"complexity": "medium"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
+					"status": 201,
+					"body": {
+						"dependsOnTaskId": "tsk_dep_a"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
+					"status": 201,
+					"body": {
+						"dependsOnTaskId": "tsk_dep_b"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_parent/dependencies",
+					"status": 201,
+					"body": {
+						"dependsOnTaskId": "new-task-1"
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"created": true,
+				"dependenciesAdded": 2,
+				"dependencies": [
+					"tsk_dep_a",
+					"tsk_dep_b"
+				],
+				"parent": {
+					"id": "tsk_parent",
+					"linked": true
+				},
+				"failures": [],
+				"task": {
+					"id": "new-task-1",
+					"stackId": "stk_eng",
+					"complexity": "medium"
+				}
+			},
+			"state": {
+				"new-task-1": {
+					"stackId": "stk_eng",
+					"status": "backlog",
+					"complexity": "medium",
+					"dependsOn": [
+						"tsk_dep_a",
+						"tsk_dep_b"
+					]
+				},
+				"tsk_parent": {
+					"dependsOn": [
+						"new-task-1"
+					]
+				}
+			}
+		},
+		{
+			"name": "create from JSON with stackId, size L and dependencyTaskIds",
+			"argv": [
+				"create",
+				"--json",
+				"{\"title\": \"JSON task\", \"stackId\": \"stk_eng\", \"complexity\": \"high\", \"dependencyTaskIds\": [\"tsk_dep_a\"]}"
+			],
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks",
+					"status": 201,
+					"body": {
+						"title": "JSON task",
+						"stackId": "stk_eng"
+					}
+				},
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200,
+					"body": {
+						"complexity": "high"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
+					"status": 201,
+					"body": {
+						"dependsOnTaskId": "tsk_dep_a"
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"created": true,
+				"dependenciesAdded": 1,
+				"dependencies": [
+					"tsk_dep_a"
+				],
+				"failures": [],
+				"task": {
+					"id": "new-task-1",
+					"stackId": "stk_eng",
+					"complexity": "high"
+				}
+			},
+			"state": {
+				"new-task-1": {
+					"stackId": "stk_eng",
+					"status": "backlog",
+					"complexity": "high",
+					"dependsOn": [
+						"tsk_dep_a"
+					]
+				}
+			}
+		},
+		{
+			"name": "create with size XL",
+			"argv": [
+				"create",
+				"XL task",
+				"--complexity",
+				"critical"
+			],
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks",
+					"status": 201,
+					"body": {
+						"title": "XL task",
+						"status": "backlog"
+					}
+				},
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200,
+					"body": {
+						"complexity": "critical"
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"task": {
+					"id": "new-task-1",
+					"stackId": "stk_default",
+					"complexity": "critical"
+				},
+				"failures": []
+			},
+			"state": {
+				"new-task-1": {
+					"stackId": "stk_default",
+					"complexity": "critical"
+				}
+			}
+		},
+		{
+			"name": "create from JSON with size XXL in the default stack",
+			"argv": [
+				"create",
+				"--json",
+				"{\"title\": \"XXL task\", \"complexity\": \"xxl\"}"
+			],
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks",
+					"status": 201,
+					"body": {
+						"title": "XXL task"
+					}
+				},
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200,
+					"body": {
+						"complexity": "xxl"
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"task": {
+					"id": "new-task-1",
+					"stackId": "stk_default",
+					"complexity": "xxl"
+				},
+				"failures": []
+			},
+			"state": {
+				"new-task-1": {
+					"stackId": "stk_default",
+					"complexity": "xxl"
+				}
+			}
+		},
+		{
+			"name": "create reports a partial failure when one dependency cannot be linked",
+			"argv": [
+				"create",
+				"Partial task",
+				"--depends-on",
+				"ENG-1,tsk_missing"
+			],
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks",
+					"status": 201,
+					"body": {
+						"title": "Partial task",
+						"status": "backlog"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
+					"status": 201,
+					"body": {
+						"dependsOnTaskId": "tsk_dep_a"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
+					"status": 404,
+					"body": {
+						"dependsOnTaskId": "tsk_missing"
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
+					"status": 200
+				}
+			],
+			"exitCode": 1,
+			"output": {
+				"created": true,
+				"partial": true,
+				"error": "partial_failure",
+				"dependenciesAdded": 1,
+				"dependencies": [
+					"tsk_dep_a"
+				],
+				"failures": [
+					{
+						"operation": "dependency",
+						"input": "tsk_missing",
+						"dependsOnTaskId": "tsk_missing"
+					}
+				],
+				"task": {
+					"id": "new-task-1",
+					"stackId": "stk_default"
+				}
+			},
+			"state": {
+				"new-task-1": {
+					"stackId": "stk_default",
+					"dependsOn": [
+						"tsk_dep_a"
+					]
+				}
+			}
+		},
+		{
+			"name": "create rejects scope locally",
+			"argv": [
+				"create",
+				"--json",
+				"{\"title\": \"Scoped\", \"scope\": \"default\"}"
+			],
+			"requests": [],
+			"exitCode": 1,
+			"stderrIncludes": "scope",
+			"state": {}
+		},
+		{
+			"name": "create --dry-run lists every planned request and writes nothing",
+			"argv": [
+				"create",
+				"Dry run",
+				"--stack",
+				"ENG",
+				"--complexity",
+				"high",
+				"--depends-on",
+				"ENG-1",
+				"--dry-run"
+			],
+			"requests": [],
+			"exitCode": 0,
+			"output": {
+				"dryRun": true,
+				"endpoint": "POST /api/workspaces/ws_contract/tasks",
+				"requestBody": {
+					"title": "Dry run",
+					"status": "backlog",
+					"stackId": "stk_eng",
+					"complexity": "high",
+					"dependencyTaskIds": [
+						"tsk_dep_a"
+					],
+					"steps": [
+						{
+							"method": "POST",
+							"path": "/api/workspaces/ws_contract/tasks",
+							"body": {
+								"title": "Dry run",
+								"status": "backlog",
+								"stackId": "stk_eng"
+							}
+						},
+						{
+							"method": "PATCH",
+							"path": "/api/workspaces/ws_contract/tasks/{newTaskId}",
+							"body": {
+								"complexity": "high"
+							}
+						},
+						{
+							"method": "POST",
+							"path": "/api/workspaces/ws_contract/tasks/{newTaskId}/dependencies",
+							"body": {
+								"dependsOnTaskId": "tsk_dep_a"
+							}
+						}
+					]
+				}
+			},
+			"state": {}
+		},
+		{
+			"name": "update assigns a unique member by name",
+			"argv": [
+				"update",
+				"ENG-1",
+				"--assignee",
+				"Ada Lovelace"
+			],
+			"requests": [
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_dep_a",
+					"status": 200,
+					"body": {
+						"assignee": {
+							"userId": "usr_ada"
+						}
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_dep_a",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"task": {
+					"id": "tsk_dep_a",
+					"assigneeId": "usr_ada",
+					"assignee": "Ada Lovelace"
+				},
+				"errors": []
+			},
+			"state": {
+				"tsk_dep_a": {
+					"assignedUserId": "usr_ada"
+				}
+			}
+		},
+		{
+			"name": "update assigns from structured JSON and sets size XXL",
+			"argv": [
+				"update",
+				"DEF-1",
+				"--json",
+				"{\"assignee\": {\"email\": \"ada@example.com\"}, \"complexity\": \"xxl\"}"
+			],
+			"requests": [
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_dep_b",
+					"status": 200,
+					"body": {
+						"complexity": "xxl",
+						"assignee": {
+							"email": "ada@example.com"
+						}
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_dep_b",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"task": {
+					"id": "tsk_dep_b",
+					"assigneeId": "usr_ada",
+					"complexity": "xxl"
+				}
+			},
+			"state": {
+				"tsk_dep_b": {
+					"assignedUserId": "usr_ada",
+					"complexity": "xxl"
+				}
+			}
+		},
+		{
+			"name": "update --unassign clears the assignee",
+			"argv": [
+				"update",
+				"ENG-2",
+				"--unassign"
+			],
+			"requests": [
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_parent",
+					"status": 200,
+					"body": {
+						"assignee": null
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_parent",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"task": {
+					"id": "tsk_parent",
+					"assigneeId": null
+				}
+			},
+			"state": {
+				"tsk_parent": {
+					"assignedUserId": null
+				}
+			}
+		},
+		{
+			"name": "update with JSON assignee null clears the assignee",
+			"argv": [
+				"update",
+				"tsk_parent",
+				"--json",
+				"{\"assignee\": null}"
+			],
+			"requests": [
+				{
+					"method": "PATCH",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_parent",
+					"status": 200,
+					"body": {
+						"assignee": null
+					}
+				},
+				{
+					"method": "GET",
+					"path": "/api/workspaces/ws_contract/tasks/tsk_parent",
+					"status": 200
+				}
+			],
+			"exitCode": 0,
+			"output": {
+				"task": {
+					"id": "tsk_parent",
+					"assigneeId": null
+				}
+			},
+			"state": {
+				"tsk_parent": {
+					"assignedUserId": null
+				}
+			}
+		},
+		{
+			"name": "update rejects an ambiguous assignee name",
+			"argv": [
+				"update",
+				"ENG-1",
+				"--assignee",
+				"Alan"
+			],
+			"requests": [],
+			"exitCode": 1,
+			"stderrIncludes": "matches 2 members",
+			"state": {
+				"tsk_dep_a": {
+					"assignedUserId": null
+				}
+			}
+		},
+		{
+			"name": "update rejects an unknown assignee",
+			"argv": [
+				"update",
+				"ENG-1",
+				"--assignee",
+				"Nobody"
+			],
+			"requests": [],
+			"exitCode": 1,
+			"stderrIncludes": "no workspace member matches",
+			"state": {
+				"tsk_dep_a": {
+					"assignedUserId": null
+				}
+			}
+		}
+	]
+}

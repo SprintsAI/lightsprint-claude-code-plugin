@@ -25,7 +25,7 @@ The `--fields` flag accepts a comma-separated list of field names to return only
 | ID | Yes | Raw task ID |
 | Status | Yes | Current status (`backlog`, `todo`, `in_progress`, `in_review`, `done`) |
 | Assignee | If assigned | Assigned team member |
-| Complexity | If set | `low`, `medium`, or `high` |
+| Complexity | If set | Task Size: `low` (S), `medium` (M), `high` (L), `critical` (XL), `xxl` (XXL) |
 | Project | If assigned | Project name (from workspace projects) |
 | Description | If set | Full task description (no truncation) |
 | Todo list | If non-empty | Implementation steps with `[x]`/`[ ]` completion status |

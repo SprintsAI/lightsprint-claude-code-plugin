@@ -287,7 +287,7 @@ describe('validateStatus', () => {
 // ─── validateComplexity ─────────────────────────────────────────────────
 
 describe('validateComplexity', () => {
-	test.each(['low', 'medium', 'high'])('accepts valid complexity: %s', (complexity) => {
+	test.each(['low', 'medium', 'high', 'critical', 'xxl'])('accepts valid complexity: %s', (complexity) => {
 		expect(validateComplexity(complexity)).toBe(complexity);
 	});
 
@@ -296,7 +296,7 @@ describe('validateComplexity', () => {
 	});
 
 	test('error message lists allowed values', () => {
-		expect(() => validateComplexity('nope')).toThrow('low, medium, high');
+		expect(() => validateComplexity('nope')).toThrow('low, medium, high, critical, xxl');
 	});
 });
 

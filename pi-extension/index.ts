@@ -29,7 +29,7 @@ import { randomBytes } from "node:crypto";
 
 const LS_CONFIG_DIR = process.env.LIGHTSPRINT_CONFIG_DIR || join(homedir(), ".lightsprint");
 const VALID_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done"] as const;
-const VALID_COMPLEXITIES = ["low", "medium", "high"] as const;
+const VALID_COMPLEXITIES = ["low", "medium", "high", "critical", "xxl"] as const;
 const VALID_SORT_FIELDS = ["position", "updated_at", "created_at"] as const;
 const VALID_DEPS_FILTERS = ["has-dependencies", "has-no-dependencies", "has-dependents", "unblocked"] as const;
 
@@ -216,7 +216,7 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       ),
       complexity: Type.Optional(
         StringEnum([...VALID_COMPLEXITIES], {
-          description: "Filter by complexity: low, medium, high",
+          description: "Filter by Task Size: low (S), medium (M), high (L), critical (XL), xxl (XXL)",
         })
       ),
       assignee: Type.Optional(Type.String({ description: "Filter by assignee name/email" })),
@@ -287,7 +287,7 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       title: Type.String({ description: "Task title (max 500 chars)" }),
       description: Type.Optional(Type.String({ description: "Task description (max 50000 chars)" })),
       complexity: Type.Optional(
-        StringEnum([...VALID_COMPLEXITIES], { description: "Complexity: low, medium, high" })
+        StringEnum([...VALID_COMPLEXITIES], { description: "Task Size: low (S), medium (M), high (L), critical (XL), xxl (XXL)" })
       ),
       status: Type.Optional(
         StringEnum([...VALID_STATUSES], {
@@ -300,6 +300,9 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       parent: Type.Optional(
         Type.String({ description: "Parent task ID — links new task as subtask" })
       ),
+      stack: Type.Optional(
+        Type.String({ description: "Stack ID, task prefix, or name (default: the workspace default stack)" })
+      ),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const args = ["create", "--title", params.title];
@@ -308,6 +311,7 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       if (params.status) args.push("--status", params.status);
       if (params.depends_on) args.push("--depends-on", params.depends_on);
       if (params.parent) args.push("--parent", params.parent);
+      if (params.stack) args.push("--stack", params.stack);
       return toolResult(runLsCli(args, { cwd: ctx.cwd }));
     },
   });
@@ -330,9 +334,10 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
         StringEnum([...VALID_STATUSES], { description: "New status" })
       ),
       complexity: Type.Optional(
-        StringEnum([...VALID_COMPLEXITIES], { description: "New complexity" })
+        StringEnum([...VALID_COMPLEXITIES], { description: "New Task Size: low (S), medium (M), high (L), critical (XL), xxl (XXL)" })
       ),
-      assignee: Type.Optional(Type.String({ description: "Assign to team member by name" })),
+      assignee: Type.Optional(Type.String({ description: "Assign to a workspace member by exact name, email, or user ID" })),
+      unassign: Type.Optional(Type.Boolean({ description: "Remove the current assignee" })),
       position: Type.Optional(Type.Integer({ minimum: 0, description: "New position within section (0-based)" })),
       add_dep: Type.Optional(
         Type.Array(Type.String(), { description: "Task IDs to add as dependencies" })
@@ -348,6 +353,7 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       if (params.status) args.push("--status", params.status);
       if (params.complexity) args.push("--complexity", params.complexity);
       if (params.assignee) args.push("--assignee", params.assignee);
+      if (params.unassign) args.push("--unassign");
       if (params.position !== undefined) args.push("--position", String(params.position));
       if (params.add_dep) {
         for (const dep of params.add_dep) args.push("--add-dep", dep);

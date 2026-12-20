@@ -16,7 +16,7 @@ Usage: `tasks [--status <status>] [--complexity <level>] [--assignee <name>] [--
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--status <status>` | all | Filter by status (comma-separated): `backlog`, `todo`, `in_progress`, `in_review`, `done`. Example: `--status todo,in_progress` |
-| `--complexity <level>` | all | Filter by complexity: `low`, `medium`, or `high`. |
+| `--complexity <level>` | all | Filter by Task Size: `low` (S), `medium` (M), `high` (L), `critical` (XL), or `xxl` (XXL). |
 | `--assignee <name>` | all | Filter by assignee name or email (case-insensitive substring match). |
 | `--mine` | — | Show only tasks assigned to the current user. |
 | `--unassigned` | — | Show only tasks with no assignee. |
