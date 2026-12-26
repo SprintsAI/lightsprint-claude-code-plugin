@@ -44,12 +44,11 @@ The extension registers these tools that the LLM can call:
 
 | Tool | Description |
 |------|-------------|
-| `lightsprint_tasks` | List tasks with filtering (status, assignee, complexity, deps) |
+| `lightsprint_tasks` | List tasks with filtering (status, assignee, complexity) |
 | `lightsprint_get` | Get full task details by ID |
 | `lightsprint_create` | Create a new task |
-| `lightsprint_update` | Update task fields or dependencies |
+| `lightsprint_update` | Update task fields |
 | `lightsprint_claim` | Claim a task (assign + set in_progress) |
-| `lightsprint_comment` | Add a comment to a task |
 | `lightsprint_current_task` | Get task linked to current session |
 | `lightsprint_link_pr` | Link a GitHub PR to a task |
 | `lightsprint_unlink_pr` | Remove a linked PR from a task |
