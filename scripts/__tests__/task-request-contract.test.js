@@ -6,9 +6,8 @@
  * server must save. This test runs the real CLI against a strict in-memory server that
  * follows the workspace API rules:
  *   - POST /api/workspaces/{ws}/tasks rejects `scope` and `workspaceId`, and saves only
- *     the fields the create schema keeps (no complexity, no dependency IDs).
+ *     the fields the create schema keeps (no complexity).
  *   - PATCH .../tasks/{ref} takes `assignee` as { userId | email | slackUserId } or null.
- *   - POST/DELETE .../tasks/{ref}/dependencies take { dependsOnTaskId } and 404 on unknown tasks.
  *
  * The lightsprint repository replays the same file through the real route handlers
  * (app/src/routes/api/workspaces/[workspaceId]/tasks/cli-task-contract.test.ts), so a
@@ -33,8 +32,7 @@ const SIZES = ['low', 'medium', 'high', 'critical', 'xxl'];
 const STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
 
 function createStore() {
-	const tasks = new Map(fixture.seed.tasks.map(t => [t.id, { ...t, dependsOn: [] }]));
-	for (const d of fixture.seed.dependencies) tasks.get(d.taskId).dependsOn.push(d.dependsOnTaskId);
+	const tasks = new Map(fixture.seed.tasks.map(t => [t.id, { ...t }]));
 	return { tasks, created: 0 };
 }
 
@@ -104,34 +102,20 @@ function handle(store, method, path, url, body) {
 		if (!stack) return err(404, 'Stack not found');
 		if (typeof body.title !== 'string' || !body.title) return err(400, 'title is required');
 		if (body.status !== undefined && !STATUSES.includes(body.status)) return err(400, 'Invalid status');
-		// Like the real create schema: unknown fields (complexity, dependencyTaskIds, ...) are not saved.
 		const kept = Object.fromEntries(CREATE_FIELDS.filter(k => body[k] !== undefined).map(k => [k, body[k]]));
 		store.created += 1;
 		const id = fixture.newTaskIds[store.created - 1] || `new-task-${store.created}`;
 		const taskNumber = Math.max(0, ...[...store.tasks.values()].filter(t => t.stackId === stack.id).map(t => t.taskNumber)) + 1;
 		const projectId = kept.projectId && fixture.seed.projects.includes(kept.projectId) ? kept.projectId : null;
-		const task = { id, stackId: stack.id, taskNumber, title: kept.title, description: kept.description ?? null, status: kept.status ?? 'backlog', complexity: null, assignedUserId: null, projectId, dependsOn: [] };
+		const task = { id, stackId: stack.id, taskNumber, title: kept.title, description: kept.description ?? null, status: kept.status ?? 'backlog', complexity: null, assignedUserId: null, projectId };
 		store.tasks.set(id, task);
 		return Response.json({ task: view(store, task), taskPrefix: stack.taskPrefix, ...(kept.projectId && !projectId ? { projectDropped: true } : {}) }, { status: 201 });
 	}
 
-	const m = path.match(new RegExp(`^${TASKS_PATH}/([^/]+)(/dependencies)?$`));
+	const m = path.match(new RegExp(`^${TASKS_PATH}/([^/]+)$`));
 	if (!m) return err(404, `No route for ${method} ${path}`);
 	const task = findTask(store, m[1]);
 	if (!task) return err(404, 'Task not found');
-
-	if (m[2]) {
-		if (method !== 'POST' && method !== 'DELETE') return err(405, 'Method not allowed');
-		if (!body || typeof body.dependsOnTaskId !== 'string' || !body.dependsOnTaskId) return err(400, 'dependsOnTaskId is required');
-		if (!store.tasks.has(body.dependsOnTaskId)) return err(404, 'Task not found');
-		if (method === 'POST') {
-			if (body.dependsOnTaskId === task.id) return err(400, 'A task cannot depend on itself');
-			if (!task.dependsOn.includes(body.dependsOnTaskId)) task.dependsOn.push(body.dependsOnTaskId);
-			return Response.json({ ok: true }, { status: 201 });
-		}
-		task.dependsOn = task.dependsOn.filter(id => id !== body.dependsOnTaskId);
-		return new Response(null, { status: 204 });
-	}
 
 	if (method === 'GET') return Response.json({ task: view(store, task) });
 	if (method !== 'PATCH') return err(405, 'Method not allowed');
@@ -174,7 +158,7 @@ async function runCli(baseUrl, argv) {
 
 function savedState(store, taskId) {
 	const t = store.tasks.get(taskId);
-	return t && { stackId: t.stackId, status: t.status, projectId: t.projectId, complexity: t.complexity, assignedUserId: t.assignedUserId, dependsOn: [...t.dependsOn].sort() };
+	return t && { stackId: t.stackId, status: t.status, projectId: t.projectId, complexity: t.complexity, assignedUserId: t.assignedUserId };
 }
 
 describe('CLI task request contract', () => {
@@ -202,13 +186,12 @@ describe('CLI task request contract', () => {
 		else process.env.LIGHTSPRINT_CONFIG_DIR = originalConfigDir;
 	});
 
-	test('the fixture covers every Task Size, both stack modes, dependencies, partial failure and assignment', () => {
+	test('the fixture covers every Task Size, both stack modes and assignment', () => {
 		const text = JSON.stringify(fixture.scenarios);
 		for (const size of SIZES) expect(text).toContain(`"complexity":"${size}"`);
 		const creates = fixture.scenarios.flatMap(s => s.requests).filter(r => r.method === 'POST' && r.path === TASKS_PATH);
 		expect(creates.some(r => r.body.stackId)).toBe(true);
 		expect(creates.some(r => !('stackId' in r.body))).toBe(true);
-		expect(fixture.scenarios.some(s => s.exitCode === 1 && s.output?.partial)).toBe(true);
 		expect(text).toContain('"assignee":null');
 	});
 

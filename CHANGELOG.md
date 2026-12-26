@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove task comments and dependency options from the Claude Code skills and Pi extension.
+
 - `create` and `update` now use the workspace task routes (`/api/workspaces/{workspaceId}/tasks`). `create` no longer sends `scope` or `workspaceId`. It sends `stackId` only for an explicit `--stack`, and the server picks the default stack otherwise.
 - `create --complexity` and `--depends-on` now take effect. The create route does not save them, so the CLI applies the size with a PATCH and adds each dependency through the dependency route. The output shows the saved task and counts only confirmed links.
 - When a step after creation fails, `create` exits 1. The output keeps the created task, the confirmed links and a `failures` list, so you can fix the task with `update` and not create it again. `update` also exits 1 when a dependency change fails.

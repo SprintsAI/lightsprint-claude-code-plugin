@@ -70,8 +70,7 @@
 				"assignedUserId": "usr_ada",
 				"projectId": null
 			}
-		],
-		"dependencies": []
+		]
 	},
 	"scenarios": [
 		{
@@ -114,7 +113,6 @@
 			"exitCode": 0,
 			"output": {
 				"created": true,
-				"dependenciesAdded": 0,
 				"failures": [],
 				"task": {
 					"id": "new-task-1",
@@ -128,13 +126,12 @@
 					"stackId": "stk_default",
 					"status": "todo",
 					"projectId": "prj_1",
-					"complexity": "low",
-					"dependsOn": []
+					"complexity": "low"
 				}
 			}
 		},
 		{
-			"name": "create in an explicit stack with size M, display-ID dependencies and a parent",
+			"name": "create in an explicit stack with size M",
 			"argv": [
 				"create",
 				"--title",
@@ -142,11 +139,7 @@
 				"--stack",
 				"ENG",
 				"--complexity",
-				"medium",
-				"--depends-on",
-				"ENG-1,DEF-1",
-				"--parent",
-				"ENG-2"
+				"medium"
 			],
 			"requests": [
 				{
@@ -168,30 +161,6 @@
 					}
 				},
 				{
-					"method": "POST",
-					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
-					"status": 201,
-					"body": {
-						"dependsOnTaskId": "tsk_dep_a"
-					}
-				},
-				{
-					"method": "POST",
-					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
-					"status": 201,
-					"body": {
-						"dependsOnTaskId": "tsk_dep_b"
-					}
-				},
-				{
-					"method": "POST",
-					"path": "/api/workspaces/ws_contract/tasks/tsk_parent/dependencies",
-					"status": 201,
-					"body": {
-						"dependsOnTaskId": "new-task-1"
-					}
-				},
-				{
 					"method": "GET",
 					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
 					"status": 200
@@ -200,15 +169,6 @@
 			"exitCode": 0,
 			"output": {
 				"created": true,
-				"dependenciesAdded": 2,
-				"dependencies": [
-					"tsk_dep_a",
-					"tsk_dep_b"
-				],
-				"parent": {
-					"id": "tsk_parent",
-					"linked": true
-				},
 				"failures": [],
 				"task": {
 					"id": "new-task-1",
@@ -220,25 +180,16 @@
 				"new-task-1": {
 					"stackId": "stk_eng",
 					"status": "backlog",
-					"complexity": "medium",
-					"dependsOn": [
-						"tsk_dep_a",
-						"tsk_dep_b"
-					]
-				},
-				"tsk_parent": {
-					"dependsOn": [
-						"new-task-1"
-					]
+					"complexity": "medium"
 				}
 			}
 		},
 		{
-			"name": "create from JSON with stackId, size L and dependencyTaskIds",
+			"name": "create from JSON with stackId and size L",
 			"argv": [
 				"create",
 				"--json",
-				"{\"title\": \"JSON task\", \"stackId\": \"stk_eng\", \"complexity\": \"high\", \"dependencyTaskIds\": [\"tsk_dep_a\"]}"
+				"{\"title\": \"JSON task\", \"stackId\": \"stk_eng\", \"complexity\": \"high\"}"
 			],
 			"requests": [
 				{
@@ -259,14 +210,6 @@
 					}
 				},
 				{
-					"method": "POST",
-					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
-					"status": 201,
-					"body": {
-						"dependsOnTaskId": "tsk_dep_a"
-					}
-				},
-				{
 					"method": "GET",
 					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
 					"status": 200
@@ -275,10 +218,6 @@
 			"exitCode": 0,
 			"output": {
 				"created": true,
-				"dependenciesAdded": 1,
-				"dependencies": [
-					"tsk_dep_a"
-				],
 				"failures": [],
 				"task": {
 					"id": "new-task-1",
@@ -290,10 +229,7 @@
 				"new-task-1": {
 					"stackId": "stk_eng",
 					"status": "backlog",
-					"complexity": "high",
-					"dependsOn": [
-						"tsk_dep_a"
-					]
+					"complexity": "high"
 				}
 			}
 		},
@@ -392,76 +328,6 @@
 			}
 		},
 		{
-			"name": "create reports a partial failure when one dependency cannot be linked",
-			"argv": [
-				"create",
-				"Partial task",
-				"--depends-on",
-				"ENG-1,tsk_missing"
-			],
-			"requests": [
-				{
-					"method": "POST",
-					"path": "/api/workspaces/ws_contract/tasks",
-					"status": 201,
-					"body": {
-						"title": "Partial task",
-						"status": "backlog"
-					}
-				},
-				{
-					"method": "POST",
-					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
-					"status": 201,
-					"body": {
-						"dependsOnTaskId": "tsk_dep_a"
-					}
-				},
-				{
-					"method": "POST",
-					"path": "/api/workspaces/ws_contract/tasks/new-task-1/dependencies",
-					"status": 404,
-					"body": {
-						"dependsOnTaskId": "tsk_missing"
-					}
-				},
-				{
-					"method": "GET",
-					"path": "/api/workspaces/ws_contract/tasks/new-task-1",
-					"status": 200
-				}
-			],
-			"exitCode": 1,
-			"output": {
-				"created": true,
-				"partial": true,
-				"error": "partial_failure",
-				"dependenciesAdded": 1,
-				"dependencies": [
-					"tsk_dep_a"
-				],
-				"failures": [
-					{
-						"operation": "dependency",
-						"input": "tsk_missing",
-						"dependsOnTaskId": "tsk_missing"
-					}
-				],
-				"task": {
-					"id": "new-task-1",
-					"stackId": "stk_default"
-				}
-			},
-			"state": {
-				"new-task-1": {
-					"stackId": "stk_default",
-					"dependsOn": [
-						"tsk_dep_a"
-					]
-				}
-			}
-		},
-		{
 			"name": "create rejects scope locally",
 			"argv": [
 				"create",
@@ -482,8 +348,6 @@
 				"ENG",
 				"--complexity",
 				"high",
-				"--depends-on",
-				"ENG-1",
 				"--dry-run"
 			],
 			"requests": [],
@@ -496,9 +360,6 @@
 					"status": "backlog",
 					"stackId": "stk_eng",
 					"complexity": "high",
-					"dependencyTaskIds": [
-						"tsk_dep_a"
-					],
 					"steps": [
 						{
 							"method": "POST",
@@ -514,13 +375,6 @@
 							"path": "/api/workspaces/ws_contract/tasks/{newTaskId}",
 							"body": {
 								"complexity": "high"
-							}
-						},
-						{
-							"method": "POST",
-							"path": "/api/workspaces/ws_contract/tasks/{newTaskId}/dependencies",
-							"body": {
-								"dependsOnTaskId": "tsk_dep_a"
 							}
 						}
 					]

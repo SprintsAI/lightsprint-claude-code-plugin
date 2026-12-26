@@ -11,4 +11,4 @@ lightsprint current-task --cc-pid $PPID
 
 No arguments needed — the task is discovered automatically from the active CC session.
 
-**When to use**: When you need to know which Lightsprint task is associated with this Claude Code session (e.g., before creating a PR, adding a comment, or checking task details).
+**When to use**: When you need to know which Lightsprint task is associated with this Claude Code session (e.g., before creating a PR or checking task details).
