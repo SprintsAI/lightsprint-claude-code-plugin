@@ -31,7 +31,6 @@ const LS_CONFIG_DIR = process.env.LIGHTSPRINT_CONFIG_DIR || join(homedir(), ".li
 const VALID_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done"] as const;
 const VALID_COMPLEXITIES = ["low", "medium", "high", "critical", "xxl"] as const;
 const VALID_SORT_FIELDS = ["position", "updated_at", "created_at"] as const;
-const VALID_DEPS_FILTERS = ["has-dependencies", "has-no-dependencies", "has-dependents", "unblocked"] as const;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
@@ -202,7 +201,7 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
     label: "Lightsprint Tasks",
     description:
       "List tasks from the Lightsprint repo board. Returns task IDs, titles, statuses, assignees, and complexity.",
-    promptSnippet: "List Lightsprint tasks with filtering by status, assignee, complexity, dependencies",
+    promptSnippet: "List Lightsprint tasks with filtering by status, assignee, and complexity",
     promptGuidelines: [
       "Use lightsprint_tasks to see available work before starting on a task.",
       "After reviewing tasks, use lightsprint_claim to claim a task, or lightsprint_get for full details.",
@@ -222,11 +221,6 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       assignee: Type.Optional(Type.String({ description: "Filter by assignee name/email" })),
       mine: Type.Optional(Type.Boolean({ description: "Show only tasks assigned to me" })),
       unassigned: Type.Optional(Type.Boolean({ description: "Show only unassigned tasks" })),
-      deps: Type.Optional(
-        StringEnum([...VALID_DEPS_FILTERS], {
-          description: "Filter by dependencies: has-dependencies, has-dependents, unblocked",
-        })
-      ),
       sort: Type.Optional(
         StringEnum([...VALID_SORT_FIELDS], {
           description: "Sort by: position (default), updated_at, created_at",
@@ -242,7 +236,6 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       if (params.assignee) args.push("--assignee", params.assignee);
       if (params.mine) args.push("--mine");
       if (params.unassigned) args.push("--unassigned");
-      if (params.deps) args.push("--deps", params.deps);
       if (params.sort) args.push("--sort", params.sort);
       if (params.limit != null) args.push("--limit", String(params.limit));
       if (params.offset != null) args.push("--offset", String(params.offset));
@@ -255,7 +248,7 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
     name: "lightsprint_get",
     label: "Lightsprint Get Task",
     description:
-      "Get full details of a Lightsprint task including title, status, description, todo list, dependencies, and related files.",
+      "Get full details of a Lightsprint task including title, status, description, todo list, and related files.",
     promptSnippet: "Get full details of a Lightsprint task by ID",
     promptGuidelines: [
       "Always use lightsprint_get before lightsprint_update to confirm current task state.",
@@ -264,7 +257,7 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
     parameters: Type.Object({
       task: Type.String({ description: "Task ID — display ID (e.g. LIG-024), bare number, or raw ID" }),
       fields: Type.Optional(
-        Type.String({ description: "Comma-separated fields to return (e.g. task,dependencies)" })
+        Type.String({ description: "Comma-separated fields to return (e.g. task)" })
       ),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -294,12 +287,6 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
           description: "Initial status (default: backlog)",
         })
       ),
-      depends_on: Type.Optional(
-        Type.String({ description: "Comma-separated task IDs this task depends on" })
-      ),
-      parent: Type.Optional(
-        Type.String({ description: "Parent task ID — links new task as subtask" })
-      ),
       stack: Type.Optional(
         Type.String({ description: "Stack ID, task prefix, or name (default: the workspace default stack)" })
       ),
@@ -309,8 +296,6 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       if (params.description) args.push("--description", params.description);
       if (params.complexity) args.push("--complexity", params.complexity);
       if (params.status) args.push("--status", params.status);
-      if (params.depends_on) args.push("--depends-on", params.depends_on);
-      if (params.parent) args.push("--parent", params.parent);
       if (params.stack) args.push("--stack", params.stack);
       return toolResult(runLsCli(args, { cwd: ctx.cwd }));
     },
@@ -320,8 +305,8 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
   pi.registerTool({
     name: "lightsprint_update",
     label: "Lightsprint Update Task",
-    description: "Update an existing Lightsprint task. Change title, description, status, complexity, assignee, or dependencies.",
-    promptSnippet: "Update a Lightsprint task's fields or dependencies",
+    description: "Update an existing Lightsprint task. Change title, description, status, complexity, or assignee.",
+    promptSnippet: "Update a Lightsprint task's fields",
     promptGuidelines: [
       "Always use lightsprint_get before lightsprint_update to confirm current state.",
       "Prefer lightsprint_claim over updating status to in_progress — claim also assigns and links the session.",
@@ -339,12 +324,6 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       assignee: Type.Optional(Type.String({ description: "Assign to a workspace member by exact name, email, or user ID" })),
       unassign: Type.Optional(Type.Boolean({ description: "Remove the current assignee" })),
       position: Type.Optional(Type.Integer({ minimum: 0, description: "New position within section (0-based)" })),
-      add_dep: Type.Optional(
-        Type.Array(Type.String(), { description: "Task IDs to add as dependencies" })
-      ),
-      remove_dep: Type.Optional(
-        Type.Array(Type.String(), { description: "Task IDs to remove from dependencies" })
-      ),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const args = ["update", "--task", params.task];
@@ -355,12 +334,6 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
       if (params.assignee) args.push("--assignee", params.assignee);
       if (params.unassign) args.push("--unassign");
       if (params.position !== undefined) args.push("--position", String(params.position));
-      if (params.add_dep) {
-        for (const dep of params.add_dep) args.push("--add-dep", dep);
-      }
-      if (params.remove_dep) {
-        for (const dep of params.remove_dep) args.push("--remove-dep", dep);
-      }
       return toolResult(runLsCli(args, { cwd: ctx.cwd }));
     },
   });
@@ -370,35 +343,16 @@ export default function lightsprintExtension(pi: ExtensionAPI) {
     name: "lightsprint_claim",
     label: "Lightsprint Claim Task",
     description:
-      "Claim a Lightsprint task — sets status to in_progress, assigns to you, and links the current session. Only root tasks can be claimed.",
+      "Claim a Lightsprint task — sets status to in_progress, assigns to you, and links the current session.",
     promptSnippet: "Claim a Lightsprint task to start working on it",
     promptGuidelines: [
       "After claiming, show the task details and ask the user before starting work.",
-      "Only root tasks (no parent) can be claimed. Subtasks cannot be claimed directly.",
     ],
     parameters: Type.Object({
       task: Type.String({ description: "Task ID to claim" }),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       return toolResult(runLsCli(["claim", "--task", params.task], { cwd: ctx.cwd }));
-    },
-  });
-
-  // --- lightsprint_comment ---
-  pi.registerTool({
-    name: "lightsprint_comment",
-    label: "Lightsprint Comment",
-    description: "Add a comment to a Lightsprint task. Visible to the whole team.",
-    promptSnippet: "Add a comment to a Lightsprint task",
-    promptGuidelines: ["Keep comment bodies under 2000 characters."],
-    parameters: Type.Object({
-      task: Type.String({ description: "Task ID to comment on" }),
-      body: Type.String({ description: "Comment text (max 10000 chars)" }),
-    }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      return toolResult(
-        runLsCli(["comment", "--task", params.task, "--body", params.body], { cwd: ctx.cwd })
-      );
     },
   });
 

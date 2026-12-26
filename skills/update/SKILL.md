@@ -1,6 +1,6 @@
 ---
 name: update
-description: Update an existing Lightsprint (ls) task. Change its title, description, status, complexity, schema-change flag, assignee, position, or dependencies.
+description: Update an existing Lightsprint (ls) task. Change its title, description, status, complexity, schema-change flag, assignee, or position.
 ---
 
 Run this command to update a Lightsprint task:
@@ -27,13 +27,11 @@ Both positional and flag syntax work: `lightsprint update LIG-024 --status done`
 | `--unassign` | No | Remove the assignee. |
 | `--project <projectId>` | No | Move task to a project by ID. Use `lightsprint projects` to find project IDs. |
 | `--position <num>` | No | New position within section (0-based). Position 0 = top of section. |
-| `--add-dep <taskId>` | No | Add a dependency (this task depends on the given task). Repeatable for multiple deps. Supports display IDs, bare task numbers, or raw IDs. |
-| `--remove-dep <taskId>` | No | Remove a dependency. Repeatable for multiple deps. Supports display IDs, bare task numbers, or raw IDs. |
 | `--json-body <json>` | No | Raw JSON request body (replaces individual field flags). `"assignee"` takes `{ "userId" \| "email" \| "slackUserId": "..." }`, a member name, or `null` to unassign. Cannot combine with --title/--description/etc. |
 | `--dry-run` | No | Validate inputs without calling the API. |
 | `--output json` | No | Return structured JSON instead of human-readable text. |
 
-At least one flag is required. Only the provided fields will be updated. Field updates and dependency changes are applied independently — a dependency failure won't prevent field updates. If any dependency change fails, the command exits `1` and lists it in `errors`.
+At least one flag is required. Only the provided fields will be updated.
 
 ## Invariants
 

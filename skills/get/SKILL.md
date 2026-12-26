@@ -1,6 +1,6 @@
 ---
 name: get
-description: Get full details of a Lightsprint (ls) task by ID. Shows title, status, description, todo list, related files, dependencies, and complexity.
+description: Get full details of a Lightsprint (ls) task by ID. Shows title, status, description, todo list, related files, and complexity.
 ---
 
 Run this command to get a Lightsprint task's details:
@@ -15,7 +15,7 @@ Both positional and flag syntax work: `lightsprint get LIG-024` is the same as `
 
 Task ID can be a display ID (e.g. `LIG-024`), bare task number (e.g. `24`), or raw ID. All formats are resolved server-side.
 
-The `--fields` flag accepts a comma-separated list of field names to return only specific fields (implies `--output json`). Available fields: `task`, `dependencies`, `dependents`. Within `task`: `id`, `title`, `status`, `assignee`, `complexity`, `description`, `todoList`, `relatedFiles`, `creator`. The `lightsprint tasks` command also supports `--fields`.
+The `--fields` flag accepts a comma-separated list of field names to return only specific fields (implies `--output json`). Fields in `task` include `id`, `title`, `status`, `assignee`, `complexity`, `description`, `todoList`, `relatedFiles`, `creator`. The `lightsprint tasks` command also supports `--fields`.
 
 ## Output fields
 
@@ -30,8 +30,6 @@ The `--fields` flag accepts a comma-separated list of field names to return only
 | Description | If set | Full task description (no truncation) |
 | Todo list | If non-empty | Implementation steps with `[x]`/`[ ]` completion status |
 | Related files | If non-empty | File paths referenced by the task |
-| Depends on | If non-empty | Tasks this task depends on (shown as `#<number> <title> [<status>]`) |
-| Blocks | If non-empty | Tasks that depend on this task (shown as `#<number> <title> [<status>]`) |
 
 ## Examples
 
@@ -39,7 +37,7 @@ The `--fields` flag accepts a comma-separated list of field names to return only
 lightsprint get LIG-003
 lightsprint get 3
 lightsprint get abc123def
-lightsprint get --task LIG-003 --fields task,dependencies
+lightsprint get --task LIG-003 --fields task
 ```
 
 ## Invariants

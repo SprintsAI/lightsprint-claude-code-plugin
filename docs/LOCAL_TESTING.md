@@ -172,7 +172,6 @@ Open Claude Code in a connected repo and test each flow:
 /lightsprint:get                            # get task details
 /lightsprint:claim                          # claim a task
 /lightsprint:update                         # update status/title
-/lightsprint:comment                        # add a comment
 ```
 
 **Session lifecycle** — verify daemon starts and connects:
@@ -281,6 +280,5 @@ Claude Code
                                                   /api/repos/{id}/tasks
                                                   /api/tasks/{id}
                                                   /api/tasks/{id}/claim
-                                                  /api/tasks/{id}/comments
                                                   /api/repos/{id}/plans
 ```
