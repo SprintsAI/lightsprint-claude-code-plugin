@@ -4,15 +4,14 @@
  * Handles automatic token refresh when access token expires.
  */
 
-import { requireConfig, readConnection, writeConnection } from './config.js';
-import { withFileLock } from './filelock.js';
-import { join } from 'path';
-import { homedir } from 'os';
+import { requireConfig } from './config.js';
+import { isTokenFresh, refreshTokensWithLock } from './token-refresh.js';
 
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024; // 10MB
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 let _config = null;
+let _refreshPromise = null;
 
 let _onError = null;
 
@@ -43,62 +42,61 @@ async function config() {
 	return _config;
 }
 
+function applyTokens(cfg, tokens) {
+	cfg.accessToken = tokens.accessToken;
+	cfg.refreshToken = tokens.refreshToken;
+	cfg.expiresAt = tokens.expiresAt;
+}
+
 /**
  * Refresh the access token using the refresh token.
  * Updates connection.json with new tokens atomically.
+ *
+ * Refresh is single-flight within the process and serialized across processes
+ * with connection.json.lock. While holding the lock we re-read connection.json
+ * and adopt tokens another process already refreshed, so rotating refresh
+ * tokens are never consumed twice by concurrent callers.
  * @returns {boolean} true if refresh succeeded
  */
 async function refreshTokenIfNeeded() {
 	const cfg = await config();
 
-	// Check if token expires within 5 minutes
-	const fiveMinutes = 5 * 60 * 1000;
-	if (cfg.expiresAt && cfg.expiresAt > Date.now() + fiveMinutes) {
+	if (isTokenFresh(cfg.expiresAt)) {
 		return true; // Token still valid
 	}
-
 	if (!cfg.refreshToken) {
 		return false;
 	}
 
+	if (!_refreshPromise) {
+		_refreshPromise = refreshWithLock(cfg).finally(() => { _refreshPromise = null; });
+	}
+	return _refreshPromise;
+}
+
+async function refreshWithLock(cfg) {
 	try {
-		const response = await fetch(`${cfg.baseUrl}/oauth/token`, {
-			method: 'POST',
-			signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-			body: new URLSearchParams({
-				grant_type: 'refresh_token',
-				refresh_token: cfg.refreshToken
-			})
+		const result = await refreshTokensWithLock({
+			baseUrl: cfg.baseUrl,
+			workspaceId: cfg.workspaceId,
+			accessToken: cfg.accessToken,
+			refreshToken: cfg.refreshToken,
+			expiresAt: cfg.expiresAt,
+			timeoutMs: DEFAULT_TIMEOUT_MS,
 		});
 
-		if (!response.ok) {
-			console.error(`Lightsprint: token refresh failed (${response.status}). Please re-run install.sh.`);
-			if (_onError) _onError(new Error(`Token refresh failed: ${response.status}`), { source: 'client-auth' });
-			return false;
+		if (result.ok) {
+			applyTokens(cfg, result.tokens);
+			return true;
 		}
-
-		const data = await response.json();
-
-		// Update connection.json atomically with file lock
-		const configDir = process.env.LIGHTSPRINT_CONFIG_DIR || join(homedir(), '.lightsprint');
-		const lockPath = join(configDir, 'connection.json.lock');
-		await withFileLock(lockPath, () => {
-			const conn = readConnection();
-			if (conn) {
-				conn.accessToken = data.access_token;
-				conn.refreshToken = data.refresh_token;
-				conn.expiresAt = Date.now() + (data.expires_in * 1000);
-				writeConnection(conn);
-			}
-		});
-
-		// Update in-memory config
-		cfg.accessToken = data.access_token;
-		cfg.refreshToken = data.refresh_token;
-		cfg.expiresAt = Date.now() + (data.expires_in * 1000);
-
-		return true;
+		if (result.reason === 'http_error') {
+			console.error(`Lightsprint: token refresh failed (${result.status}). Please re-run install.sh.`);
+			if (_onError) _onError(new Error(`Token refresh failed: ${result.status}`), { source: 'client-auth' });
+		} else if (result.reason === 'error') {
+			console.error('Lightsprint: token refresh error:', result.error.message);
+			if (_onError) _onError(result.error, { source: 'client-auth' });
+		}
+		return false;
 	} catch (err) {
 		console.error('Lightsprint: token refresh error:', err.message);
 		if (_onError) _onError(err, { source: 'client-auth' });
