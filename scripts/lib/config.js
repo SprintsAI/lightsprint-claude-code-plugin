@@ -10,6 +10,7 @@ import { join } from 'path';
 import { homedir } from 'os';
 import { execSync } from 'child_process';
 import { readConnection, writeConnection, clearConnection } from './connection.js';
+import { validateBaseUrl } from './validate.js';
 
 export { readConnection, writeConnection, clearConnection };
 
@@ -43,32 +44,35 @@ export function readPluginConfig() {
 	return {};
 }
 
+const DEFAULT_BASE_URL = 'https://app.lightsprint.ai';
+
+/**
+ * Pick the first valid base URL from the candidates, warning about invalid
+ * ones. Validation prevents sending tokens over cleartext or non-HTTP schemes.
+ * @param {(string|undefined)[]} candidates
+ * @returns {string}
+ */
+function resolveBaseUrl(candidates) {
+	for (const candidate of candidates) {
+		if (!candidate) continue;
+		try {
+			validateBaseUrl(candidate);
+			return candidate;
+		} catch (err) {
+			console.error(`Warning: ${err.message}`);
+		}
+	}
+	return DEFAULT_BASE_URL;
+}
+
 /**
  * Get the default base URL from env, plugin config, or hardcoded fallback.
  */
 export function getDefaultBaseUrl() {
-	const url = process.env.LIGHTSPRINT_BASE_URL || readPluginConfig().baseUrl || 'https://app.lightsprint.ai';
-	// Validate URL scheme to prevent token leakage over cleartext or non-HTTP protocols
-	if (url && !url.startsWith('https://')) {
-		try {
-			const parsed = new URL(url);
-			const isLocalhost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
-			if (isLocalhost) {
-				// Localhost allows http: or https: only (reject ftp:, file:, etc.)
-				if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-					console.error(`Warning: Base URL "${url}" uses unsupported protocol. Using default instead.`);
-					return 'https://app.lightsprint.ai';
-				}
-			} else {
-				console.error(`Warning: Base URL "${url}" does not use HTTPS. Using default instead.`);
-				return 'https://app.lightsprint.ai';
-			}
-		} catch {
-			console.error(`Warning: Invalid base URL "${url}". Using default instead.`);
-			return 'https://app.lightsprint.ai';
-		}
-	}
-	return url;
+	return resolveBaseUrl([
+		process.env.LIGHTSPRINT_BASE_URL,
+		readPluginConfig().baseUrl,
+	]);
 }
 
 /**
@@ -96,7 +100,13 @@ export function getGitRepoFullName(cwd) {
 export function getConfig() {
 	const conn = readConnection();
 	if (!conn || !conn.workspaceId) return null;
-	const baseUrl = process.env.LIGHTSPRINT_BASE_URL || conn.baseUrl || getDefaultBaseUrl();
+	// Resolve through validation here too: env/connection overrides must not
+	// bypass the HTTPS requirement that getDefaultBaseUrl enforces.
+	const baseUrl = resolveBaseUrl([
+		process.env.LIGHTSPRINT_BASE_URL,
+		conn.baseUrl,
+		readPluginConfig().baseUrl,
+	]);
 	return { ...conn, baseUrl };
 }
 
