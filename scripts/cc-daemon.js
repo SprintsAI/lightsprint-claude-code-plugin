@@ -506,18 +506,21 @@ function readBody(req) {
  */
 async function getParentLsTaskId() {
 	if (cachedParentLsTaskId !== null) return cachedParentLsTaskId || null;
-	if (!lsSessionId) { cachedParentLsTaskId = ''; return null; }
+	if (!lsSessionId) return null;
 	try {
 		const data = await apiRequest(`/api/cc-sessions/${lsSessionId}/task`);
 		if (data?.task?.id) {
 			cachedParentLsTaskId = data.task.id;
 			return cachedParentLsTaskId;
 		}
+		// Only cache "no linked task" when the lookup actually succeeded.
+		cachedParentLsTaskId = '';
+		return null;
 	} catch (err) {
+		// Leave the cache unset so the next event retries a transient failure.
 		log('Failed to fetch session task', { error: err.message });
+		return null;
 	}
-	cachedParentLsTaskId = '';
-	return null;
 }
 
 /**
