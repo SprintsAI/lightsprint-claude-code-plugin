@@ -6,6 +6,7 @@
 
 import { requireConfig, readConnection, writeConnection } from './config.js';
 import { withFileLock } from './filelock.js';
+import { validateId } from './validate.js';
 import { join } from 'path';
 import { homedir } from 'os';
 
@@ -306,7 +307,7 @@ export async function apiRequest(path, options = {}) {
 export async function getWorkspaceId() {
 	const cfg = await config();
 	if (!cfg.workspaceId) throw new Error('Not connected to a workspace. Run "lightsprint connect".');
-	return cfg.workspaceId;
+	return validateId(cfg.workspaceId, 'Workspace ID');
 }
 
 /**

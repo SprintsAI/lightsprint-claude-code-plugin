@@ -109,3 +109,4 @@ All subcommands support `--output json` for machine-readable output. Errors incl
 - `session events` shows stored history by default; pass `--follow` for a live tail instead
 - Always cancel an unwanted running turn with `session cancel` before deleting a session
 - An old Ask thread ID is not a valid session ID — run `lightsprint session list` to find the session
+- Session IDs are validated locally: use the ID exactly as returned by `session list` (letters, digits, hyphens, underscores only). Query strings, paths, and malformed numeric flags are rejected with a `validation_error`

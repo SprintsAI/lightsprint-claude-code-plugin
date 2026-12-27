@@ -45,7 +45,7 @@ export function classifyError(err) {
 	if (msg.includes('API 410') || msg.includes('has been retired')) {
 		return 'gone';
 	}
-	if (msg.includes('Invalid') || msg.includes('required') || msg.includes('exceeds maximum')) {
+	if (msg.includes('Invalid') || msg.includes('required') || msg.includes('exceeds maximum') || msg.includes('non-negative integer')) {
 		return 'validation_error';
 	}
 	if (msg.includes('401') || msg.includes('Unauthorized') || msg.includes('Not connected') || msg.includes('not authenticated')) {
