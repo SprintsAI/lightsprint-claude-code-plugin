@@ -90,12 +90,21 @@ All skills operate on the connected workspace.
 
 | Command | Description |
 |---|---|
-| `/lightsprint:tasks` | List tasks from the workspace board. Options: `--status backlog\|todo\|in_progress\|in_review\|done`, `--stack <ref>`, `--limit N` |
-| `/lightsprint:projects` | List projects in the workspace |
-| `/lightsprint:create <title>` | Create a new task. Options: `--description <text>`, `--complexity low\|medium\|high\|critical\|xxl`, `--status backlog\|todo\|in_progress\|in_review\|done`, `--stack <ref>` |
-| `/lightsprint:update <id>` | Update a task. Options: `--title <text>`, `--description <text>`, `--status <status>`, `--complexity <level>`, `--assignee <name>`, `--unassign` |
-| `/lightsprint:get <id>` | Get full details of a task — title, status, description, todo list, related files, complexity |
+| `/lightsprint:tasks` | List tasks from the workspace board. Options: `--status <status>`, `--complexity <level>`, `--assignee <name>`, `--mine`, `--unassigned`, `--project <filter>`, `--stack <ref>`, `--sort <field>`, `--limit N`, `--offset N` |
+| `/lightsprint:projects` | List projects in the workspace. Options: `--status active\|completed\|archived` |
+| `/lightsprint:create <title>` | Create a new task in the workspace default stack. Options: `--description <text>`, `--complexity low\|medium\|high\|critical\|xxl`, `--status backlog\|todo\|in_progress\|in_review\|done`, `--project <projectId>`, `--stack <ref>` |
+| `/lightsprint:update <id>` | Update a task. Options: `--title <text>`, `--description <text>`, `--status <status>`, `--complexity <level>`, `--requires-schema-change <bool>`, `--assignee <name>`, `--unassign`, `--project <projectId>`, `--position <num>` |
+| `/lightsprint:get <id>` | Get full details of a task — title, status, description, todo list, related files, complexity. Options: `--fields <field1,field2,...>` |
 | `/lightsprint:claim <id>` | Claim a task — sets it to in_progress and shows full details |
+| `/lightsprint:current-task` | Show the task linked to the current Claude Code session |
+| `/lightsprint:delete <id>` | Delete a task permanently |
+| `/lightsprint:link-pr` | Link a GitHub PR to a task. Sets the task to `in_review`. Usage: `--task <taskId> --pr-url <prUrl> [--force]` |
+| `/lightsprint:unlink-pr <id>` | Remove the linked GitHub PR from a task |
+| `/lightsprint:merge <id>` | Merge the GitHub PR linked to a task. Supports direct merge and the GitHub merge queue |
+| `/lightsprint:review-hub-signals <id>` | Show CI checks, reviews, comments and deployments for a task's linked PR. Options: `--refresh` |
+| `/lightsprint:agent` | Launch, stop, or check settings for cloud agents (`anthropic`, `cursor`, `codex`) on tasks |
+| `/lightsprint:agent-settings` | Show which cloud agent providers are configured and their default models |
+| `/lightsprint:agent-create-pr` | Create a GitHub PR from a cloud agent's working branch |
 | `/lightsprint:ask` | Interact with Lightsprint read-only agent sessions. See `lightsprint session --help`. |
 
 Stacks group tasks within a workspace. List them with `lightsprint stacks`, inspect one with `lightsprint stacks get <stackId|prefix|name>`, and target a stack on `tasks`/`create` via `--stack <ref>`.
@@ -135,19 +144,21 @@ lightsprint-claude-code-plugin/
 ├── scripts/
 │   ├── lightsprint.js          # Unified CLI entry point (compiled to `lightsprint` binary)
 │   ├── ls-cli.js               # Task management commands (exports cliMain)
+│   ├── cc-start.js / cc-end.js / cc-event.js  # Claude Code hook handlers
 │   ├── compile.sh              # Build script for lightsprint binary
 │   └── lib/
 │       ├── auth.js             # On-demand OAuth flow (browser → callback → save)
 │       ├── config.js           # Per-folder token resolution + on-demand auth trigger
 │       ├── client.js           # HTTP client with automatic token refresh
 │       ├── task-map.js         # CC↔LS task ID mapping
-│       └── status-mapper.js    # Status mapping logic
-├── skills/
-│   ├── tasks/SKILL.md          # /lightsprint:tasks
-│   ├── create/SKILL.md         # /lightsprint:create
-│   ├── update/SKILL.md         # /lightsprint:update
-│   ├── get/SKILL.md            # /lightsprint:get
-│   └── claim/SKILL.md          # /lightsprint:claim
+│       ├── status-mapper.js    # Status mapping logic
+│       ├── validate.js         # Input validation (task IDs, enums)
+│       └── schema.js           # Command schemas for `lightsprint describe`
+├── skills/                      # One SKILL.md per /lightsprint: command
+│   ├── tasks/  create/  update/  get/  claim/  delete/  current-task/
+│   ├── projects/  link-pr/  unlink-pr/  merge/  review-hub-signals/
+│   └── agent/  agent-settings/  agent-create-pr/  ask/
+├── pi-extension/               # Pi coding agent extension
 ├── install.sh                  # One-line plugin installer
 ├── uninstall.sh                # Clean removal
 ├── package.json
