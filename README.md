@@ -96,7 +96,18 @@ All skills operate on the connected workspace.
 | `/lightsprint:update <id>` | Update a task. Options: `--title <text>`, `--description <text>`, `--status <status>`, `--complexity <level>`, `--assignee <name>`, `--unassign` |
 | `/lightsprint:get <id>` | Get full details of a task — title, status, description, todo list, related files, complexity |
 | `/lightsprint:claim <id>` | Claim a task — sets it to in_progress and shows full details |
+| `/lightsprint:current-task` | Get the task linked to the current Claude Code session |
+| `/lightsprint:delete <id>` | Delete a task permanently |
+| `/lightsprint:link-pr` | Link a GitHub pull request to a task. Options: `--task <id>`, `--pr-url <url>`, `--force` |
+| `/lightsprint:unlink-pr <id>` | Remove the linked pull request from a task |
+| `/lightsprint:merge <id>` | Merge the pull request linked to a task, directly or through the GitHub merge queue |
+| `/lightsprint:review-hub-signals <id>` | Get CI checks, reviews, comments and deployments for a task's pull request. Option: `--refresh` |
+| `/lightsprint:agent` | Launch or stop a cloud agent on a task (providers: `anthropic`, `cursor`, `codex`) |
+| `/lightsprint:agent-settings` | Show which cloud agent providers are configured. Option: `--provider <provider>` |
+| `/lightsprint:agent-create-pr` | Create a pull request from a cloud agent's branch. Options: `--task <id>`, `--provider <provider>`, `--agent-id <id>` |
 | `/lightsprint:ask` | Interact with Lightsprint read-only agent sessions. See `lightsprint session --help`. |
+
+Run `lightsprint describe <command>` for the full parameter list of a command.
 
 Stacks group tasks within a workspace. List them with `lightsprint stacks`, inspect one with `lightsprint stacks get <stackId|prefix|name>`, and target a stack on `tasks`/`create` via `--stack <ref>`.
 
@@ -135,33 +146,47 @@ lightsprint-claude-code-plugin/
 ├── scripts/
 │   ├── lightsprint.js          # Unified CLI entry point (compiled to `lightsprint` binary)
 │   ├── ls-cli.js               # Task management commands (exports cliMain)
+│   ├── cc-start.js, cc-end.js  # SessionStart and SessionEnd hook handlers
+│   ├── cc-event.js             # Sends session, task and subagent events to the daemon
+│   ├── cc-pr-created.js        # Detects `gh pr create` and prompts the agent to link the PR
+│   ├── cc-daemon.js            # Per-session process that streams events to Lightsprint
 │   ├── compile.sh              # Build script for lightsprint binary
+│   ├── deploy-tag.sh           # Release tag script (`bun run deploy:tag`)
+│   ├── dev-local.sh, dev-restore.sh  # Switch to and from a local build
+│   ├── install.ps1             # Windows installer
 │   └── lib/
 │       ├── auth.js             # On-demand OAuth flow (browser → callback → save)
-│       ├── config.js           # Per-folder token resolution + on-demand auth trigger
+│       ├── config.js           # Plugin config, preferences, token resolution + on-demand auth trigger
+│       ├── connection.js       # Reads and writes the active workspace connection
 │       ├── client.js           # HTTP client with automatic token refresh
+│       ├── schema.js           # Command schemas for `lightsprint describe`
+│       ├── validate.js         # Input validation
 │       ├── task-map.js         # CC↔LS task ID mapping
 │       └── status-mapper.js    # Status mapping logic
-├── skills/
-│   ├── tasks/SKILL.md          # /lightsprint:tasks
-│   ├── create/SKILL.md         # /lightsprint:create
-│   ├── update/SKILL.md         # /lightsprint:update
-│   ├── get/SKILL.md            # /lightsprint:get
-│   └── claim/SKILL.md          # /lightsprint:claim
+├── skills/<name>/SKILL.md      # One folder per /lightsprint:<name> command
+├── pi-extension/               # Lightsprint extension for the pi coding agent
+├── docs/                       # Local testing guide and design notes
+├── npx-install.js              # Entry point for `npx lightsprint`
 ├── install.sh                  # One-line plugin installer
 ├── uninstall.sh                # Clean removal
 ├── package.json
 └── README.md
 ```
 
-Zero npm dependencies — uses Node.js built-in `fetch`, `crypto`, and `fs`.
+The only npm dependency is `@sentry/node`, for crash reports. Everything else uses Node.js built-ins such as `fetch`, `crypto`, and `fs`.
 
 ### Local files
 
 | File | Purpose |
 |---|---|
 | `~/.lightsprint/connection.json` | Active workspace connection — OAuth tokens (access + refresh + expiry) and workspace ID/name |
-| `~/.lightsprint/active-task.json` | Currently in-progress task |
+| `~/.lightsprint/config.json` | Plugin configuration, such as the base URL set at install |
+| `~/.lightsprint/preferences.json` | User preferences. The uninstaller keeps this file |
+| `~/.lightsprint/task-map.json` | Claude Code to Lightsprint task ID mapping |
+| `~/.lightsprint/cc-sessions/` | State of each Claude Code session |
+| `~/.lightsprint/daemon.log` | Hook and daemon log |
+
+Set `LIGHTSPRINT_CONFIG_DIR` to use a different folder. The uninstaller always cleans `~/.lightsprint`.
 
 ---
 
@@ -171,7 +196,7 @@ Zero npm dependencies — uses Node.js built-in `fetch`, `crypto`, and `fs`.
 curl -fsSL https://raw.githubusercontent.com/SprintsAI/lightsprint-claude-code-plugin/main/uninstall.sh | bash
 ```
 
-This removes the plugin from Claude Code and clears the active workspace connection in `~/.lightsprint/connection.json`.
+This removes the plugin from Claude Code, the `lightsprint` binary, and everything in `~/.lightsprint` except `preferences.json`.
 
 ---
 
