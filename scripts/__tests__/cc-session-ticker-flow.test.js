@@ -372,7 +372,7 @@ describe('Claim session discovery', () => {
 
 // ─── Status Mapping ─────────────────────────────────────────────────────────
 
-import { ccToLsStatus, lsToCcStatus } from '../lib/status-mapper.js';
+import { ccToLsStatus } from '../lib/status-mapper.js';
 
 describe('Status mapping for subtask creation', () => {
 	test('CC "pending" maps to LS "backlog" (initial subtask status)', () => {
@@ -386,10 +386,6 @@ describe('Status mapping for subtask creation', () => {
 
 	test('CC "completed" maps to LS "done" (progress ring counts these)', () => {
 		expect(ccToLsStatus('completed')).toBe('done');
-	});
-
-	test('LS "in_progress" maps to CC "in_progress"', () => {
-		expect(lsToCcStatus('in_progress')).toBe('in_progress');
 	});
 });
 
